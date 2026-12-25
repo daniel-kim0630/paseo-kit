@@ -2,11 +2,13 @@ import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { createAgentStore } from "./server/agent-store";
 import { createClaudeLogs } from "./server/claude-logs";
 import { createLimitsReader, stopInteractiveSessions } from "./server/claude-usage";
+import { createCodexLimitsReader } from "./server/codex-limits";
 import { createReportCache } from "./server/report";
 import { createSessionMatcher } from "./server/sessions";
 import { createSubagentPricer } from "./server/subagents";
 import {
   claudeLimitsRpc,
+  codexLimitsRpc,
   DEFAULT_SETTINGS,
   refreshClaudeLimitsRpc,
   settingsDefinition,
@@ -23,10 +25,14 @@ export default function contribute(server: PluginServerContext) {
 
   // Claude plan limits: off until turned on in the plugin settings.
   const limits = createLimitsReader(DEFAULT_SETTINGS.claudeLimits);
+  // Codex plan limits: on by default, read from Codex's local session logs.
+  const codexLimits = createCodexLimitsReader(DEFAULT_SETTINGS.codexLimits);
   const settings = server.registerSettings(settingsDefinition);
   const applySettings = (state: Awaited<ReturnType<typeof settings.read>>) => {
-    if (state.status === "ready") limits.configure(state.values.claudeLimits);
-    else console.warn(`[ccusage-stats] Ignoring invalid settings: ${state.error}`);
+    if (state.status === "ready") {
+      limits.configure(state.values.claudeLimits);
+      codexLimits.configure(state.values.codexLimits);
+    } else console.warn(`[ccusage-stats] Ignoring invalid settings: ${state.error}`);
   };
   const settingsReady = settings.read().then(applySettings, (error: unknown) => {
     console.error("[ccusage-stats] Could not read settings", error);
@@ -39,6 +45,10 @@ export default function contribute(server: PluginServerContext) {
   server.handle(refreshClaudeLimitsRpc, async () => {
     await settingsReady;
     return limits.refresh();
+  });
+  server.handle(codexLimitsRpc, async () => {
+    await settingsReady;
+    return codexLimits.read();
   });
 
   // A finished turn has written new usage to the agent's logs.

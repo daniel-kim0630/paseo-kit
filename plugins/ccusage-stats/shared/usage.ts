@@ -143,6 +143,12 @@ export function addUsage(a: Usage, b: Usage): Usage {
   };
 }
 
+/** The share of prompt tokens read from cache; null without a prompt. */
+export function cacheHitRate(usage: Usage): number | null {
+  const prompt = usage.inputTokens + usage.cacheCreationTokens + usage.cacheReadTokens;
+  return prompt > 0 ? usage.cacheReadTokens / prompt : null;
+}
+
 /** Sums per-model usage across rows, heaviest model first. */
 export function mergeModels(lists: readonly (readonly ModelUsage[])[]): ModelUsage[] {
   const byModel = new Map<string, Usage>();

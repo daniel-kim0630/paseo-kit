@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
 import {
   addUsage,
+  cacheHitRate,
   EMPTY_USAGE,
   type ChildAgentUsage,
   type ModelUsage,
@@ -191,7 +192,7 @@ function Overview({
   childTotal: Usage;
   childCount: number;
 }) {
-  const prompt = usage.inputTokens + usage.cacheCreationTokens + usage.cacheReadTokens;
+  const hitRate = cacheHitRate(usage);
   const perMillion = usage.totalTokens > 0 ? usage.cost / (usage.totalTokens / 1_000_000) : 0;
   return (
     <Card theme={theme} title="This session">
@@ -211,7 +212,7 @@ function Overview({
         <Stat
           theme={theme}
           label="Cache hit rate"
-          value={prompt > 0 ? formatPercent(usage.cacheReadTokens / prompt) : "—"}
+          value={hitRate === null ? "—" : formatPercent(hitRate)}
           detail="of prompt tokens read from cache"
         />
         {childTotal.totalTokens > 0 ? (
@@ -608,8 +609,8 @@ export function SessionUsagePanel({ theme, layout, agentId }: PluginAgentPanelPr
             <Header theme={theme} detail={data} />
             <Body theme={theme} detail={data} wide={!layout.compact && width >= WIDE_MIN_WIDTH} />
             <Muted theme={theme}>
-              Read by ccusage from local agent logs on this host. Costs are estimates from ccusage's
-              built-in pricing table, not your bill. Updated {formatAgo(data.generatedAt)}.
+              Read by ccusage from local agent logs on this host. Costs are estimates at API list
+              prices, not your bill. Updated {formatAgo(data.generatedAt)}.
             </Muted>
           </>
         ) : (

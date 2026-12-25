@@ -21,9 +21,14 @@ import {
 import { formatAgo, formatCost, formatPercent, formatTokens } from "./format";
 import {
   ClaudeLimitsSection,
+  codexAccessibilityText,
+  CodexLimitsSection,
+  CodexSidebarLine,
+  hasCodexLimits,
   limitsAccessibilityText,
   LimitsSidebarLine,
   useClaudeLimits,
+  useCodexLimits,
 } from "./limits";
 import { AgentList, FONT, Headline } from "./summary";
 
@@ -61,6 +66,7 @@ function todayOf(report: UsageReport) {
 export function UsageSidebarItem({ theme, openPopover }: PluginSidebarItemProps) {
   const { data, error } = useUsageReport();
   const { data: limits } = useClaudeLimits();
+  const { data: codex } = useCodexLimits();
   const [available, setAvailable] = useState<number | null>(null);
   const onLayout = useCallback(
     (event: LayoutChangeEvent) => setAvailable(event.nativeEvent.layout.width),
@@ -69,8 +75,9 @@ export function UsageSidebarItem({ theme, openPopover }: PluginSidebarItemProps)
 
   const showUsage = Boolean(data || error);
   const showLimits = limits?.enabled === true;
+  const showCodex = hasCodexLimits(codex);
   // Like the built-in usage summary: nothing until there is something to show.
-  if (!showUsage && !showLimits) return null;
+  if (!showUsage && !showLimits && !showCodex) return null;
   const today = data ? todayOf(data) : undefined;
   const typical = data ? typicalDay(data.daily) : null;
   const width = available ?? WIDTH_FOR_COST;
@@ -81,7 +88,9 @@ export function UsageSidebarItem({ theme, openPopover }: PluginSidebarItemProps)
   const label =
     (today
       ? `Token usage today: ${formatTokens(today.usage.totalTokens)} tokens${pace}, ${formatCost(today.usage.cost)}`
-      : "Token usage unavailable") + limitsAccessibilityText(limits);
+      : "Token usage unavailable") +
+    limitsAccessibilityText(limits) +
+    codexAccessibilityText(codex);
 
   return (
     <Pressable
@@ -153,7 +162,10 @@ export function UsageSidebarItem({ theme, openPopover }: PluginSidebarItemProps)
             )}
           </View>
         ) : null}
-        {showLimits ? <LimitsSidebarLine theme={theme} state={limits} width={width} /> : null}
+        {showLimits ? (
+          <LimitsSidebarLine theme={theme} state={limits} width={width} named={showCodex} />
+        ) : null}
+        {showCodex ? <CodexSidebarLine theme={theme} state={codex} width={width} /> : null}
       </View>
     </Pressable>
   );
@@ -182,6 +194,8 @@ export function UsagePopover({ theme, layout, openScreen }: PluginPopoverProps) 
         >
           {isPending ? "Reading usage logs..." : (error?.message ?? "Usage is unavailable.")}
         </Text>
+        <ClaudeLimitsSection theme={theme} compact />
+        <CodexLimitsSection theme={theme} compact />
       </View>
     );
   }
@@ -235,6 +249,7 @@ export function UsagePopover({ theme, layout, openScreen }: PluginPopoverProps) 
       <View style={{ height: 1, backgroundColor: theme.colors.border }} />
       <AgentList theme={theme} order={data.agents} period={periods[selected]} />
       <ClaudeLimitsSection theme={theme} compact />
+      <CodexLimitsSection theme={theme} compact />
       <Footer theme={theme} report={data} onMore={() => openScreen({ screenId: "usage" })} />
     </View>
   );

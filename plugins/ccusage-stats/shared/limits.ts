@@ -18,6 +18,11 @@ const claudeLimitsSettings = z.object({
   interactiveFallback: z.boolean().default(true),
 });
 
+const codexLimitsSettings = z.object({
+  /** On by default: the daemon only reads Codex's local session logs. */
+  enabled: z.boolean().default(true),
+});
+
 export const settingsDefinition = defineSettings({
   id: "ccusage-stats",
   scope: "host",
@@ -31,11 +36,13 @@ export const settingsDefinition = defineSettings({
       minRefreshMinutes: DEFAULT_MIN_REFRESH_MINUTES,
       interactiveFallback: true,
     }),
+    codexLimits: codexLimitsSettings.default({ enabled: true }),
   }),
 });
 
 export type PluginSettingsValues = z.infer<typeof settingsDefinition.schema>;
 export type ClaudeLimitsSettings = PluginSettingsValues["claudeLimits"];
+export type CodexLimitsSettings = PluginSettingsValues["codexLimits"];
 export const DEFAULT_SETTINGS: PluginSettingsValues = settingsDefinition.schema.parse({});
 
 const limitWindowSchema = z.object({
@@ -75,6 +82,25 @@ export const claudeLimitsStateSchema = z.object({
   refreshing: z.boolean(),
 });
 
+const codexWindowSchema = limitWindowSchema.extend({
+  /** The window's length: 300 for five hours, 10080 for a week. */
+  minutes: z.number(),
+  /** The window has reset since Codex last logged it, so `percent` is 0. */
+  reset: z.boolean(),
+});
+
+export const codexLimitsStateSchema = z.object({
+  enabled: z.boolean(),
+  /** Shortest first; empty when no Codex log on the host has limits. */
+  windows: z.array(codexWindowSchema),
+  /** When Codex logged the limits, epoch milliseconds. */
+  observedAt: z.number().nullable(),
+  /** Set when the session logs could not be read. */
+  error: z.string().nullable(),
+});
+
+export type CodexWindow = z.infer<typeof codexWindowSchema>;
+export type CodexLimitsState = z.infer<typeof codexLimitsStateSchema>;
 export type LimitWindow = z.infer<typeof limitWindowSchema>;
 export type PlanLimits = z.infer<typeof planLimitsSchema>;
 export type ClaudeLimitsState = z.infer<typeof claudeLimitsStateSchema>;
@@ -89,4 +115,10 @@ export const refreshClaudeLimitsRpc = defineRpc({
   name: "limits.refresh",
   input: z.object({}),
   output: claudeLimitsStateSchema,
+});
+
+export const codexLimitsRpc = defineRpc({
+  name: "limits.codex",
+  input: z.object({}),
+  output: codexLimitsStateSchema,
 });

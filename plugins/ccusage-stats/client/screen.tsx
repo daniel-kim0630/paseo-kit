@@ -3,7 +3,12 @@ import type { PluginScreenProps } from "@getpaseo/plugin/client";
 import { Icon } from "@getpaseo/plugin/client/react-native";
 import { useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, View, type PressableStateCallbackType } from "react-native";
-import type { PeriodKind, SessionUsage, UsagePeriod } from "../shared/usage";
+import {
+  cacheHitRate,
+  type PeriodKind,
+  type SessionUsage,
+  type UsagePeriod,
+} from "../shared/usage";
 import { Legend, PERIOD_OPTIONS, PeriodBars, Segmented, SwatchDot } from "./charts";
 import { agentSwatch, useUsageReport, type UsageReport } from "./data";
 import {
@@ -19,8 +24,10 @@ import {
 import {
   ClaudeLimitsOffNote,
   ClaudeLimitsSection,
+  CodexLimitsSection,
   LimitsRefreshButton,
   useClaudeLimits,
+  useCodexLimits,
 } from "./limits";
 import { AgentList, Composition, FONT, Headline } from "./summary";
 
@@ -104,7 +111,7 @@ export function Stat({
 /** Cache reads are billed far below fresh input, so their share explains most of the cost. */
 function Stats({ theme, period }: { theme: PluginTheme; period: UsagePeriod }) {
   const { usage } = period;
-  const prompt = usage.inputTokens + usage.cacheCreationTokens + usage.cacheReadTokens;
+  const hitRate = cacheHitRate(usage);
   const perMillion = usage.totalTokens > 0 ? usage.cost / (usage.totalTokens / 1_000_000) : 0;
   return (
     <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: 12, columnGap: 16 }}>
@@ -117,7 +124,7 @@ function Stats({ theme, period }: { theme: PluginTheme; period: UsagePeriod }) {
       <Stat
         theme={theme}
         label="Cache hit rate"
-        value={prompt > 0 ? formatPercent(usage.cacheReadTokens / prompt) : "—"}
+        value={hitRate === null ? "—" : formatPercent(hitRate)}
         detail="of prompt tokens read from cache"
       />
       <Stat
@@ -247,6 +254,7 @@ function Body({
       ) : null}
 
       <LimitsCard theme={theme} />
+      <CodexLimitsCard theme={theme} />
 
       <Card theme={theme} title="Tokens">
         <Headline
@@ -309,8 +317,8 @@ function Body({
       </Card>
 
       <Text style={{ fontSize: FONT.caption, color: theme.colors.foregroundMuted }}>
-        Read by ccusage from local agent logs on this host. Costs are estimates from ccusage's
-        built-in pricing table, not your bill.
+        Read by ccusage from local agent logs on this host. Costs are estimates at API list prices,
+        not your bill.
       </Text>
       <ClaudeLimitsOffNote theme={theme} />
     </View>
@@ -328,6 +336,17 @@ function LimitsCard({ theme }: { theme: PluginTheme }) {
   );
 }
 
+/** Codex plan limits, once Codex has logged some on this host. */
+function CodexLimitsCard({ theme }: { theme: PluginTheme }) {
+  const { data } = useCodexLimits();
+  if (!data?.enabled || (data.windows.length === 0 && !data.error)) return null;
+  return (
+    <Card theme={theme} title="Codex plan limits">
+      <CodexLimitsSection theme={theme} />
+    </Card>
+  );
+}
+
 export function UsageScreen({ theme, layout }: PluginScreenProps) {
   const { data, error, isPending, refetch, isRefetching } = useUsageReport();
   const padding = layout.compact ? 16 : 24;
@@ -340,46 +359,50 @@ export function UsageScreen({ theme, layout }: PluginScreenProps) {
         {data ? (
           <Body theme={theme} compact={layout.compact} report={data} />
         ) : (
-          <View style={{ gap: 12, paddingVertical: 48, alignItems: "center" }}>
-            <Icon
-              name={isPending ? "Hourglass" : "CircleAlert"}
-              size={20}
-              color={isPending ? theme.colors.foregroundMuted : theme.colors.statusDanger}
-            />
-            <Text
-              style={{ fontSize: FONT.title, color: theme.colors.foreground, textAlign: "center" }}
-            >
-              {isPending ? "Reading usage logs..." : "Could not read usage"}
-            </Text>
-            {error ? (
+          <View style={{ gap: 16 }}>
+            <View style={{ gap: 12, paddingVertical: 48, alignItems: "center" }}>
+              <Icon
+                name={isPending ? "Hourglass" : "CircleAlert"}
+                size={20}
+                color={isPending ? theme.colors.foregroundMuted : theme.colors.statusDanger}
+              />
               <Text
-                style={{
-                  fontSize: FONT.body,
-                  color: theme.colors.foregroundMuted,
-                  textAlign: "center",
-                }}
+                style={{ fontSize: FONT.title, color: theme.colors.foreground, textAlign: "center" }}
               >
-                {error.message}
+                {isPending ? "Reading usage logs..." : "Could not read usage"}
               </Text>
-            ) : null}
-            {!isPending ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Try again"
-                disabled={isRefetching}
-                onPress={() => void refetch()}
-                style={({ hovered }: HoverState) => ({
-                  paddingVertical: 6,
-                  paddingHorizontal: 12,
-                  borderRadius: 8,
-                  backgroundColor: hovered ? theme.colors.surface1 : theme.colors.surface2,
-                })}
-              >
-                <Text style={{ fontSize: FONT.body, color: theme.colors.foreground }}>
-                  {isRefetching ? "Trying..." : "Try again"}
+              {error ? (
+                <Text
+                  style={{
+                    fontSize: FONT.body,
+                    color: theme.colors.foregroundMuted,
+                    textAlign: "center",
+                  }}
+                >
+                  {error.message}
                 </Text>
-              </Pressable>
-            ) : null}
+              ) : null}
+              {!isPending ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Try again"
+                  disabled={isRefetching}
+                  onPress={() => void refetch()}
+                  style={({ hovered }: HoverState) => ({
+                    paddingVertical: 6,
+                    paddingHorizontal: 12,
+                    borderRadius: 8,
+                    backgroundColor: hovered ? theme.colors.surface1 : theme.colors.surface2,
+                  })}
+                >
+                  <Text style={{ fontSize: FONT.body, color: theme.colors.foreground }}>
+                    {isRefetching ? "Trying..." : "Try again"}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <LimitsCard theme={theme} />
+            <CodexLimitsCard theme={theme} />
           </View>
         )}
       </View>

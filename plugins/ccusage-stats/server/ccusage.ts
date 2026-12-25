@@ -3,6 +3,7 @@ import { accessSync, constants, readFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
+import { priceClaudeSessions, priceReport } from "./pricing";
 
 // ccusage 20 ships a native binary per platform; the `ccusage` npm package is only a launcher.
 // The daemon evaluates the server bundle without a module path, so `require.resolve` cannot find
@@ -72,7 +73,13 @@ const rawUsage = {
   cacheReadTokens: z.number().default(0),
 };
 
-const rawModel = z.object({ modelName: z.string(), cost: z.number().default(0), ...rawUsage });
+const rawModel = z.object({
+  modelName: z.string(),
+  cost: z.number().default(0),
+  /** The part of cacheCreationTokens written to Claude's 1-hour cache. */
+  cacheCreation1hTokens: z.number().default(0),
+  ...rawUsage,
+});
 
 const rawAgentRow = z.object({
   agent: z.string(),
@@ -155,9 +162,10 @@ function execCcusage<T>(
 
 /**
  * One ccusage run loads every detected agent's logs once and emits all sections. `--offline`
- * prices from the pricing table built into ccusage instead of fetching LiteLLM's on every run.
+ * prices from the pricing table built into ccusage instead of fetching LiteLLM's on every run;
+ * models missing from it get this plugin's fallback rates.
  */
-export function runCcusage(timezone: string, signal?: AbortSignal): Promise<RawReport> {
+export async function runCcusage(timezone: string, signal?: AbortSignal): Promise<RawReport> {
   const args = [
     "--json",
     "--offline",
@@ -168,7 +176,7 @@ export function runCcusage(timezone: string, signal?: AbortSignal): Promise<RawR
     timezone,
     "--no-color",
   ];
-  return execCcusage(args, rawReport, { signal });
+  return priceReport(await execCcusage(args, rawReport, { signal }));
 }
 
 /**
@@ -185,5 +193,5 @@ export async function runClaudeSessions(
     signal,
     env: { CLAUDE_CONFIG_DIR: configDir },
   });
-  return report.sessions;
+  return priceClaudeSessions(report.sessions);
 }

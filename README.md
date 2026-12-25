@@ -13,7 +13,7 @@ complete, self-contained Paseo plugin project.
 | ID | Name | What it does |
 | --- | --- | --- |
 | [`host-monitor`](plugins/host-monitor) | Host monitor | CPU, RAM, disk and network speed of the daemon host in the sidebar footer, with a history popover. |
-| [`ccusage-stats`](plugins/ccusage-stats) | Token usage | Token usage and estimated cost of your coding agents via [ccusage](https://github.com/ccusage/ccusage): today's total, day/week/month breakdown by agent, a per-session composer pill, and optional Claude plan limits. |
+| [`ccusage-stats`](plugins/ccusage-stats) | Token usage | Token usage and estimated cost of your coding agents via [ccusage](https://github.com/ccusage/ccusage): today's total, day/week/month breakdown by agent, a per-session composer pill with cache hit rate, fallback list pricing for Claude 5.6 / GPT-6.2 & 6.3 models, Codex plan limits, and optional Claude plan limits. |
 | [`file-download`](plugins/file-download) | Download file | Cmd+S or Ctrl+S downloads the file you are previewing, including files outside the workspace such as `/tmp`. |
 | [`media-studio`](plugins/media-studio) | Media studio | Review the images, video and audio agents make: chat cards, a streaming player with a filmstrip and waveform timeline, timecoded notes to the agent, large uploads and downloads, files on SSH hosts. |
 
@@ -31,13 +31,14 @@ complete, self-contained Paseo plugin project.
   the day view also states your typical day and average daily cost.
 - Full **Token usage** screen (also in the Command Center): 30 days / 12 weeks / 12 months of history,
   cost per million tokens, cache hit rate, per-agent and per-model breakdown, recent sessions.
-- A composer pill on each agent with the token total of its current provider session.
+- A composer pill on each agent with the token total and prompt cache hit rate (`142K · 92%`) of its current provider session.
 - Counts every agent ccusage supports (Claude Code, Codex, Gemini CLI, OpenCode, Amp, ...).
-  Costs are offline estimates at API list prices. Nothing is sent off the host.
+  Costs are offline estimates at API list prices, with built-in fallback list prices for `claude-opus-5-6`, `claude-sonnet-5-6`, `gpt-6.3-astra`, and `gpt-6.2-sol` whenever ccusage reports $0. Nothing is sent off the host.
+- Codex plan limits (on by default): reads local Codex session logs (`CODEX_HOME/sessions`, zero subprocesses or network calls) to display used/remaining % and reset times in the sidebar, popover, and Details screen.
 - Optional, off by default: Claude plan limits (5-hour and weekly) in the sidebar, popover and
   Details screen. When turned on in the plugin settings, the daemon runs Claude Code's own
   `/usage` on its host (at most every 5 minutes, only while Paseo is open; an interactive session
-  through `script` for `claude setup-token` tokens). Claude Code fetches the numbers with its own
+  through `script` for `claude setup-token` tokens on Linux/macOS). Claude Code fetches the numbers with its own
   sign-in; the plugin never reads a Claude token and makes no network requests itself.
 
 ### file-download
@@ -113,8 +114,8 @@ paseo-kit does not vendor any third-party code. Dependencies are declared per pl
 
 | Package | Version | License | Used by |
 | --- | --- | --- | --- |
-| [`ccusage`](https://github.com/ccusage/ccusage) | 20.0.29 | MIT | `ccusage-stats` |
-| `@ccusage/ccusage-<platform>-<arch>` | 20.0.29 | MIT | `ccusage-stats` (native binary, optional dependency of `ccusage`) |
+| [`ccusage`](https://github.com/ccusage/ccusage) | 20.1.4 | MIT | `ccusage-stats` |
+| `@ccusage/ccusage-<platform>-<arch>` | 20.1.4 | MIT | `ccusage-stats` (native binary, optional dependency of `ccusage`) |
 
 `host-monitor`, `file-download` and `media-studio` have no runtime npm dependencies.
 
@@ -144,10 +145,10 @@ Copy this prompt into a Paseo agent running on the target machine. It installs o
 plugins from GitHub. To install only some, remove the other IDs from step 3.
 
 ```text
-Install the paseo-kit Paseo plugins from https://github.com/a31521424/paseo-kit on this machine's Paseo daemon. Never restart the Paseo daemon; it would kill running agents.
-1. Run `paseo --version` and check the daemon and app versions. All four plugins together require 0.19.0 or later. For a subset, check each manifest. Run `npm --version`; npm must be on the daemon's PATH because ccusage-stats runs `npm ci --omit=dev` when it installs.
+Install the paseo-kit Paseo plugins from https://github.com/daniel-kim0630/paseo-kit on this machine's Paseo daemon. Never restart the Paseo daemon; it would kill running agents.
+1. Run `paseo --version` and check the daemon and app versions. All four plugins together require 0.19.0 or later. For a subset, check each manifest (`ccusage-stats` requires 0.11.1 or later). Run `npm --version`; npm must be on the daemon's PATH because ccusage-stats runs `npm ci --omit=dev` when it installs.
 2. Get `home` from `paseo daemon status --json` and read `pluginsEnabled` in `<home>/config.json` (missing means false). If it is not true, stop and ask me before enabling it, and warn me that plugins are trusted, unsandboxed code with access to this machine. If I agree, set only that field to true, keep the rest of the file, and run `paseo reload --json`.
-3. Run `paseo plugin ls`. For each ID in `host-monitor`, `ccusage-stats`, `file-download` and `media-studio`: if it is not installed, run `paseo plugin install github:a31521424/paseo-kit:plugins/<id>`; if its SOURCE is already this GitHub repository, run `paseo plugin update <id> --yes`; if it is installed from any other source, ask me before removing and reinstalling it.
+3. Run `paseo plugin ls`. For each ID in `host-monitor`, `ccusage-stats`, `file-download` and `media-studio`: if it is not installed, run `paseo plugin install github:daniel-kim0630/paseo-kit:plugins/<id>`; if its SOURCE is already this GitHub repository, run `paseo plugin update <id> --yes`; if it is installed from any other source, ask me before removing and reinstalling it.
 4. Run `paseo plugin ls` and require every plugin to be `running` with no error. If one fails, show me its error and `paseo plugin logs <id>`.
 5. Report each plugin's SOURCE and REVISION.
 ```
@@ -155,10 +156,10 @@ Install the paseo-kit Paseo plugins from https://github.com/a31521424/paseo-kit 
 ### From GitHub
 
 ```bash
-paseo plugin install github:a31521424/paseo-kit:plugins/host-monitor
-paseo plugin install github:a31521424/paseo-kit:plugins/ccusage-stats
-paseo plugin install github:a31521424/paseo-kit:plugins/file-download
-paseo plugin install github:a31521424/paseo-kit:plugins/media-studio
+paseo plugin install github:daniel-kim0630/paseo-kit:plugins/host-monitor
+paseo plugin install github:daniel-kim0630/paseo-kit:plugins/ccusage-stats
+paseo plugin install github:daniel-kim0630/paseo-kit:plugins/file-download
+paseo plugin install github:daniel-kim0630/paseo-kit:plugins/media-studio
 ```
 
 `ccusage-stats` declares `build: [["npm", "ci", "--omit=dev"]]`, so Paseo installs the bundled
@@ -168,7 +169,7 @@ Update later with `paseo plugin update <id>`.
 ### From a local clone
 
 ```bash
-git clone https://github.com/a31521424/paseo-kit.git
+git clone https://github.com/daniel-kim0630/paseo-kit.git
 cd paseo-kit
 npm run install:all
 

@@ -41,8 +41,44 @@ const isExecutable = (file: string) =>
     () => false,
   );
 
+const HEADLESS_ARGS = ["-p", "/usage", "--output-format", "json", "--no-session-persistence"];
+const UNSAFE_CMD_PATH = /[\r\n"&|<>^%!]/;
+
+export interface HeadlessSpawnSpec {
+  file: string;
+  args: string[];
+  windowsVerbatimArguments?: boolean;
+}
+
+/**
+ * Builds the `spawn` invocation for `claude -p /usage`. On Windows, `.cmd`/`.bat` shims cannot be
+ * spawned directly without `cmd.exe`, so run them through `cmd.exe /d /s /c` with verbatim quoting
+ * (supporting spaces in the path) while rejecting cmd metacharacters.
+ */
+export function headlessSpawnSpec(
+  claude: string,
+  platform: NodeJS.Platform = process.platform,
+  comspec = process.env.ComSpec || "cmd.exe",
+): HeadlessSpawnSpec {
+  if (platform === "win32" && /\.(?:cmd|bat)$/i.test(claude)) {
+    if (UNSAFE_CMD_PATH.test(claude)) {
+      throw new UsageError("Claude CLI path contains characters not allowed for a Windows .cmd launcher.");
+    }
+    return {
+      file: comspec,
+      args: ["/d", "/s", "/c", `""${claude}" ${HEADLESS_ARGS.join(" ")}"`],
+      windowsVerbatimArguments: true,
+    };
+  }
+  return { file: claude, args: HEADLESS_ARGS };
+}
+
 /** The configured path, else `claude` on PATH, else the installer's usual locations. */
-export async function locateClaude(configured: string): Promise<string | null> {
+export async function locateClaude(
+  configured: string,
+  platform: NodeJS.Platform = process.platform,
+  pathEnv = process.env.PATH ?? "",
+): Promise<string | null> {
   const explicit = configured.trim();
   if (explicit) {
     const expanded = explicit.startsWith("~/")
@@ -50,16 +86,17 @@ export async function locateClaude(configured: string): Promise<string | null> {
       : explicit;
     return (await isExecutable(expanded)) ? expanded : null;
   }
-  const names = process.platform === "win32" ? ["claude.exe", "claude.cmd"] : ["claude"];
+  // Prefer a native .exe across all candidate directories before falling back to a .cmd shim.
+  const names = platform === "win32" ? ["claude.exe", "claude.cmd"] : ["claude"];
   const dirs = [
-    ...(process.env.PATH ?? "").split(path.delimiter).filter(Boolean),
+    ...pathEnv.split(path.delimiter).filter(Boolean),
     path.join(os.homedir(), ".local", "bin"),
     path.join(os.homedir(), ".claude", "local"),
     "/usr/local/bin",
     "/opt/homebrew/bin",
   ];
-  for (const dir of dirs) {
-    for (const name of names) {
+  for (const name of names) {
+    for (const dir of dirs) {
       const file = path.join(dir, name);
       if (await isExecutable(file)) return file;
     }
@@ -76,12 +113,19 @@ function collect(stream: NodeJS.ReadableStream | null, sink: { text: string }) {
 
 /** `claude -p /usage`: returns /usage's text, or throws. */
 export function runHeadless(claude: string): Promise<string> {
+  let spec: HeadlessSpawnSpec;
+  try {
+    spec = headlessSpawnSpec(claude);
+  } catch (error) {
+    return Promise.reject(error);
+  }
   return new Promise((resolve, reject) => {
-    const child = spawn(
-      claude,
-      ["-p", "/usage", "--output-format", "json", "--no-session-persistence"],
-      { cwd: WORK_DIR, stdio: ["ignore", "pipe", "pipe"], windowsHide: true },
-    );
+    const child = spawn(spec.file, spec.args, {
+      cwd: WORK_DIR,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      ...(spec.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
+    });
     const stdout = { text: "" };
     const stderr = { text: "" };
     collect(child.stdout, stdout);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, test } from "node:test";
-import { createLimitsReader } from "../server/claude-usage";
+import { createLimitsReader, headlessSpawnSpec, locateClaude } from "../server/claude-usage";
 import type { ClaudeLimitsSettings, ClaudeLimitsState } from "../shared/limits";
 
 let dir: string;
@@ -106,4 +106,49 @@ test("turning the feature off forgets what it read", async () => {
   const off = await reader.read();
   assert.equal(off.limits, null);
   assert.equal(off.fetchedAt, null);
+});
+
+test("builds safe spawn specs for Windows .cmd shims and native binaries", () => {
+  const cmd = headlessSpawnSpec(
+    "C:\\Program Files\\nodejs\\claude.cmd",
+    "win32",
+    "C:\\Windows\\System32\\cmd.exe",
+  );
+  assert.equal(cmd.file, "C:\\Windows\\System32\\cmd.exe");
+  assert.equal(cmd.windowsVerbatimArguments, true);
+  assert.deepEqual(cmd.args, [
+    "/d",
+    "/s",
+    "/c",
+    '""C:\\Program Files\\nodejs\\claude.cmd" -p /usage --output-format json --no-session-persistence"',
+  ]);
+
+  const exe = headlessSpawnSpec("C:\\Users\\me\\.local\\bin\\claude.exe", "win32");
+  assert.equal(exe.file, "C:\\Users\\me\\.local\\bin\\claude.exe");
+  assert.equal(exe.windowsVerbatimArguments, undefined);
+
+  const posix = headlessSpawnSpec("/usr/local/bin/claude", "darwin");
+  assert.equal(posix.file, "/usr/local/bin/claude");
+  assert.equal(posix.windowsVerbatimArguments, undefined);
+
+  assert.throws(
+    () => headlessSpawnSpec("C:\\bad&dir\\claude.cmd", "win32"),
+    /not allowed for a Windows \.cmd launcher/,
+  );
+});
+
+test("prefers claude.exe over claude.cmd across PATH directories on win32", async () => {
+  const firstDir = path.join(dir, "npm-bin");
+  const secondDir = path.join(dir, "native-bin");
+  mkdirSync(firstDir, { recursive: true });
+  mkdirSync(secondDir, { recursive: true });
+  const cmdFile = path.join(firstDir, "claude.cmd");
+  const exeFile = path.join(secondDir, "claude.exe");
+  writeFileSync(cmdFile, "@echo off\n");
+  chmodSync(cmdFile, 0o755);
+  writeFileSync(exeFile, "stub");
+  chmodSync(exeFile, 0o755);
+
+  const found = await locateClaude("", "win32", [firstDir, secondDir].join(path.delimiter));
+  assert.equal(found, exeFile);
 });

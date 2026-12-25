@@ -16,9 +16,15 @@ import {
   settingsDefinition,
   type ClaudeLimitsSettings,
   type ClaudeLimitsState,
+  type CodexLimitsState,
 } from "../shared/limits";
 import { formatAgo } from "./format";
-import { LIMITS_QUERY_KEY, useClaudeLimits } from "./limits";
+import {
+  CODEX_LIMITS_QUERY_KEY,
+  LIMITS_QUERY_KEY,
+  useClaudeLimits,
+  useCodexLimits,
+} from "./limits";
 
 function statusHint(state: ClaudeLimitsState | undefined): string {
   if (!state?.enabled) return "Shown once plan limits are on.";
@@ -38,9 +44,18 @@ function statusHint(state: ClaudeLimitsState | undefined): string {
   return `${how}${last}`.trim() || "Not read yet.";
 }
 
+function codexStatusHint(state: CodexLimitsState | undefined): string {
+  if (!state) return "Not read yet.";
+  if (!state.enabled) return "Off.";
+  if (state.error) return `Could not read Codex's session logs: ${state.error}`;
+  if (state.observedAt === null) return "No plan limits in Codex's session logs on this host.";
+  return `Last logged by Codex ${formatAgo(state.observedAt)}.`;
+}
+
 export function SettingsScreen({ theme }: PluginSurfaceProps) {
   const settings = useSettings(settingsDefinition);
   const limits = useClaudeLimits();
+  const codexLimits = useCodexLimits();
   const queryClient = useQueryClient();
   const [claudePath, setClaudePath] = useState<string | null>(null);
 
@@ -60,6 +75,11 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
         if (saved) void queryClient.invalidateQueries({ queryKey: LIMITS_QUERY_KEY });
         return undefined;
       });
+  const saveCodex = (enabled: boolean) =>
+    void settings.save({ ...values, codexLimits: { enabled } }, settings.revision).then((saved) => {
+      if (saved) void queryClient.invalidateQueries({ queryKey: CODEX_LIMITS_QUERY_KEY });
+      return undefined;
+    });
   const pathDirty = claudePath !== null && claudePath.trim() !== current.claudePath;
 
   return (
@@ -105,6 +125,17 @@ export function SettingsScreen({ theme }: PluginSurfaceProps) {
             }}
           />
           <SettingsRow label="Status" hint={statusHint(limits.data)} />
+        </SettingsCard>
+      </SettingsSection>
+      <SettingsSection title="Codex plan limits">
+        <SettingsCard>
+          <SettingsSwitch
+            label="Show Codex plan limits"
+            hint="On by default. The daemon reads the limits Codex records in its own session logs on its host (CODEX_HOME or ~/.codex). It starts no process, makes no network request and never reads your Codex sign-in, so the numbers are as recent as the last Codex turn on that host."
+            value={values.codexLimits.enabled}
+            onValueChange={saveCodex}
+          />
+          <SettingsRow label="Status" hint={codexStatusHint(codexLimits.data)} />
         </SettingsCard>
       </SettingsSection>
     </View>

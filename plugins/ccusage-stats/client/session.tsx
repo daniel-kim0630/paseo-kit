@@ -1,27 +1,12 @@
 import type { PluginButtonRegistration, PluginClientContext } from "@getpaseo/plugin/client";
-import { sessionUsageRpc, type SessionMatch } from "../shared/usage";
-import { formatCost, formatTokens } from "./format";
+import { sessionUsageRpc } from "../shared/usage";
+import { pillLabel } from "./pill";
 
 const PILL_ID = "session-usage";
 export const SESSION_PANEL_ID = "session-usage";
 const PILL_REFRESH_MS = 60_000;
 // The daemon refreshes its report a few seconds after a turn ends; ask after that.
 const AFTER_TURN_DELAY_MS = 8_000;
-
-function pillLabel(match: SessionMatch | undefined): {
-  visible: boolean;
-  label?: string;
-  title?: string;
-} {
-  if (match?.status !== "matched" || match.session.usage.totalTokens <= 0)
-    return { visible: false };
-  const { usage } = match.session;
-  return {
-    visible: true,
-    label: formatTokens(usage.totalTokens),
-    title: `Session usage: ${formatTokens(usage.totalTokens)} tokens, ${formatCost(usage.cost)}`,
-  };
-}
 
 interface AgentLike {
   id: string;
@@ -31,7 +16,7 @@ interface AgentLike {
 }
 
 /**
- * A composer pill per agent with this session's token total. Pills stay hidden until ccusage has
+ * A composer pill per agent with this session's token total and cache hit rate. Pills stay hidden until ccusage has
  * usage for the agent's provider session, so agents ccusage cannot read show nothing.
  *
  * Pressing a pill opens the session panel rather than a popover: Paseo 0.11.2 keeps one open flag

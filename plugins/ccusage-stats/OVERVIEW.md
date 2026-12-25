@@ -6,7 +6,7 @@ A line in the sidebar footer, styled like the built-in usage summary, shows toda
 
 Press the line for a popover. Switch between day, week and month to see the current period's total, the change against the previous one, and a stacked column chart of recent periods. Press a column to inspect that period. Below the chart, each agent's tokens, share and cost are listed. **Details** opens a full screen with longer history (30 days, 12 weeks or 12 months), cost per million tokens, cache hit rate, the input, output and cache split, a per-agent list that expands into models, and the most recent sessions. The screen is also in the Command Center as **Open token usage**.
 
-Each agent's composer gets a pill with the token total of that agent's conversation. Press it, or run **Open session usage** from the Command Center, to open the **Session usage** panel: cost, tokens, cache hit rate and the input, output and cache split; where the cost went, split into the main conversation, each Claude Code subagent (Task agents such as Explore, with their description, model, tokens and cost) and the agents this agent started through Paseo; and a per-model table. On a wide panel the cards sit side by side and the model table shows every token column. The pill stays hidden until ccusage has recorded usage for the session, so agents ccusage cannot read show no pill.
+Each agent's composer gets a pill with the token total of that agent's conversation and, once it has used a prompt cache, its cache hit rate: `142K · 92%` means 92% of prompt tokens were read from cache. Press it, or run **Open session usage** from the Command Center, to open the **Session usage** panel: cost, tokens, cache hit rate and the input, output and cache split; where the cost went, split into the main conversation, each Claude Code subagent (Task agents such as Explore, with their description, model, tokens and cost) and the agents this agent started through Paseo; and a per-model table. On a wide panel the cards sit side by side and the model table shows every token column. The pill stays hidden until ccusage has recorded usage for the session, so agents ccusage cannot read show no pill.
 
 ## How sessions are matched
 
@@ -16,7 +16,7 @@ Resuming or forking a Claude Code session starts a new log that names the sessio
 
 ## Claude plan limits (optional, off by default)
 
-Turn on **Show Claude plan limits** in the plugin's settings to see your Claude subscription's two limits: the current session (the 5-hour window) and the current week (all models), each with the share used and when it resets. They appear as a compact second line in the sidebar footer with a small bar per limit (yellow from 70%, red from 90%; on a narrow sidebar the bars and then the weekly figure drop out), as a **Claude plan limits** block in the popover, and as a card on the Details screen. Reset times are shown in your device's time zone. Only these two limits are shown, the same two Claude Code's `/usage` shows for a `claude setup-token` sign-in.
+Turn on **Show Claude plan limits** in the plugin's settings to see your Claude subscription's two limits: the current session (the 5-hour window) and the current week (all models), each with the share used, the share left and when it resets. They appear as a compact second line in the sidebar footer with a small bar per limit (yellow from 70%, red from 90%; on a narrow sidebar the bars and then the weekly figure drop out), as a **Claude plan limits** block in the popover, and as a card on the Details screen. Reset times are shown in your device's time zone. Only these two limits are shown, the same two Claude Code's `/usage` shows for a `claude setup-token` sign-in.
 
 The numbers come from Claude Code's own `/usage` command on the daemon's host. Claude Code fetches them from Anthropic with its own sign-in (its login, or `CLAUDE_CODE_OAUTH_TOKEN` in the daemon's environment). The plugin never reads, stores or sends a Claude token, and makes no network requests of its own. `/usage` runs no model turn, so checking uses none of your plan.
 
@@ -27,6 +27,18 @@ The numbers come from Claude Code's own `/usage` command on the daemon's host. C
 
 While the feature is off, nothing runs and no new element appears, apart from one line on the Details screen pointing to the setting.
 
+## Codex plan limits (on by default)
+
+If Codex has run on the daemon's host with a ChatGPT plan, its limits appear in the same places as Claude's: a **Codex** line in the sidebar footer, a block in the popover and a card on the Details screen, with the share used, the share left and the reset time. The windows shown are the ones your plan has, usually 5 hours and a week.
+
+Codex records its limits in its session logs after every model response. The plugin reads the latest general plan record (`limit_id: "codex"`, or older logs without `limit_id`) from the end of up to the 20 most recently modified logs (scanning at most 8 MiB from each file's tail) under active `sessions` in `CODEX_HOME` (`~/.codex` by default). It starts no process, makes no network request and never reads your Codex sign-in.
+
+- Only active `sessions` are scanned (`archived_sessions` is not read), and model-specific limits (`limit_id !== "codex"`) are ignored so they are never shown as the overall plan limit.
+- On Windows, an open log file can temporarily report a stale modification time; the reader always inspects at least the 3 most recently modified files with an mtime slack window and retries transient read failures on the next scan.
+- The numbers are as old as the last Codex turn on that host; the popover and Details screen say how old. Use on other devices since then is not included.
+- Once a window's reset time has passed, it shows 0% and "Reset" until Codex logs new numbers.
+- Without limits in the logs, for example with an API key, nothing appears. Turn off **Show Codex plan limits** in the settings to stop reading them.
+
 ## Freshness
 
 The daemon runs ccusage once for all views and caches the result for a minute. When an agent finishes a turn, the cache is refreshed a few seconds later if someone has looked at the numbers in the last 15 minutes. While a refresh runs, the previous numbers are shown. If a refresh fails, older numbers stay visible with a warning.
@@ -35,4 +47,4 @@ The daemon runs ccusage once for all views and caches the result for a minute. W
 
 ccusage is bundled with the plugin, so nothing needs to be on the daemon's `PATH`. The bundled build covers macOS, Linux and Windows on x64 and arm64; elsewhere a `ccusage` on the daemon's `PATH` is used. Requires Paseo 0.11.1 or later.
 
-Days and weeks use the daemon's timezone, and weeks start on Monday. Costs come from the pricing table built into ccusage (`--offline`), so nothing is fetched from the network. They are estimates of API list prices, not what a subscription plan bills. Only usage written to logs on the daemon's machine is counted; agents on other machines and logs that an agent has deleted or rotated are not. The plugin reads local log files and sends nothing off the host. The optional Claude plan limits are read by Claude Code itself, as described above.
+Days and weeks use the daemon's timezone, and weeks start on Monday. Costs come from the pricing table built into ccusage (`--offline`), so nothing is fetched from the network. For `claude-opus-5-6`, `claude-sonnet-5-6`, `gpt-6.3-astra` and `gpt-6.2-sol`, the plugin applies its own standard API list prices (sourced from Anthropic and OpenAI published standard rates as of December 2026) only when ccusage reports a cost of zero, and never otherwise; other models ccusage cannot price still count as $0. The fallback covers standard list tiers (including Claude 5-minute and 1-hour cache write rates when ccusage reports `cacheCreation1hTokens`); GPT long-context (>272K) and 12-hour cache multipliers are not modeled in the fallback. All costs are estimates of API list prices, not what a subscription plan bills. Only usage written to logs on the daemon's machine is counted; agents on other machines and logs that an agent has deleted or rotated are not. The plugin reads local log files and sends nothing off the host. The optional Claude plan limits are read by Claude Code itself, as described above.
