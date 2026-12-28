@@ -65,6 +65,14 @@ const clockSchema = z.object({
   coldCost: z.number().nullable(),
 });
 
+const contextSchema = z.object({
+  /** Tokens in the conversation after the last reply; null right after a compaction. */
+  tokens: z.number().nullable(),
+  /** The most the model can hold as configured; null when unknown. */
+  window: z.number().nullable(),
+  model: z.string(),
+});
+
 const agentStatusSchema = z.object({
   agentId: z.string(),
   /** Whose log the session was found in; null when it is in neither. */
@@ -73,6 +81,8 @@ const agentStatusSchema = z.object({
   models: z.array(modelUsageSchema),
   /** Claude sessions with a cached reply only. */
   clock: clockSchema.nullable(),
+  /** The main conversation's; null before the first reply. */
+  context: contextSchema.nullable(),
 });
 
 export const agentStatusRpc = defineRpc({
@@ -105,9 +115,22 @@ const limitWindowSchema = z.object({
   resetsText: z.string().nullable(),
 });
 
+const balanceSchema = z.object({
+  label: z.string(),
+  unit: z.enum(["$", "€", "£", "credits"]),
+  /** Null when there is no limit to subtract from. */
+  remaining: z.number().nullable(),
+  used: z.number().nullable(),
+  limit: z.number().nullable(),
+  unlimited: z.boolean(),
+  /** Told by the plan, or worked out from `monthlyBudget` in usage-clock.json. */
+  source: z.enum(["plan", "budget"]),
+});
+
 const providerLimitsSchema = z.object({
   windows: z.array(limitWindowSchema),
-  /** Plan name or credits, when known. */
+  balances: z.array(balanceSchema),
+  /** Plan name, when known. */
   detail: z.string().nullable(),
   /** When the numbers were read (Claude) or logged (Codex). */
   observedAt: z.number().nullable(),
@@ -130,9 +153,11 @@ export type ModelUsage = z.infer<typeof modelUsageSchema>;
 export type Period = z.infer<typeof periodSchema>;
 export type UsageReport = z.infer<typeof usageReportRpc.output>;
 export type CacheClock = z.infer<typeof clockSchema>;
+export type SessionContext = z.infer<typeof contextSchema>;
 export type AgentStatus = z.infer<typeof agentStatusSchema>;
 export type AgentStatusInput = z.infer<typeof agentStatusRpc.input>;
 export type LimitWindow = z.infer<typeof limitWindowSchema>;
+export type Balance = z.infer<typeof balanceSchema>;
 export type ProviderLimits = z.infer<typeof providerLimitsSchema>;
 export type Limits = z.infer<typeof limitsRpc.output>;
 
@@ -155,4 +180,20 @@ export const totalTokens = (usage: Usage): number =>
 export function cacheHitRate(usage: Usage): number | null {
   const prompt = usage.input + usage.cacheWrite + usage.cacheRead;
   return prompt > 0 ? usage.cacheRead / prompt : null;
+}
+
+/**
+ * A limit's period in a few characters: "5h", "7d", "M" for a month, "Spend" for a spend limit of
+ * unknown period. Null for limits of single models and unknown ones.
+ */
+export function limitTag(label: string): string | null {
+  const scope = /\(([^)]*)\)/.exec(label)?.[1];
+  if (scope && !/^all models$/i.test(scope)) return null;
+  if (/\bmonth/i.test(label)) return "M";
+  if (/\bweek/i.test(label)) return "7d";
+  if (/\b(?:day|daily)\b/i.test(label) && !/\d/.test(label)) return "1d";
+  if (/^current session$/i.test(label)) return "5h";
+  const [, count, unit] = /^(\d+)-(hour|day)$/i.exec(label) ?? [];
+  if (count && unit) return `${count}${unit[0]?.toLowerCase()}`;
+  return /\bspend/i.test(label) ? "Spend" : null;
 }

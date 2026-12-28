@@ -1,7 +1,7 @@
 import type { PluginAgentPanelProps } from "@getpaseo/plugin";
 import { ScrollView, View } from "react-native";
 import { totalTokens } from "../contracts.shared";
-import { BigClock } from "./clock";
+import { BigClock, ContextUsage } from "./clock";
 import { useNow, useStatuses } from "./data";
 import { LimitsCard } from "./limits";
 import { Card, Label, ModelTable, paletteOf, Tile } from "./ui";
@@ -32,6 +32,11 @@ export function SessionPanel({ theme, agentId }: PluginAgentPanelProps) {
           )}
         </Card>
       ) : null}
+      {status?.context ? (
+        <Card palette={palette} title="Context window">
+          <ContextUsage palette={palette} context={status.context} />
+        </Card>
+      ) : null}
       {status?.usage && totalTokens(status.usage) > 0 ? (
         <>
           <View style={{ flexDirection: "row" }}>
@@ -42,9 +47,7 @@ export function SessionPanel({ theme, agentId }: PluginAgentPanelProps) {
           </Card>
         </>
       ) : null}
-      {status?.source ? (
-        <LimitsCard palette={palette} now={now} only={status.source} />
-      ) : null}
+      {status?.source ? <LimitsCard palette={palette} now={now} only={status.source} /> : null}
     </ScrollView>
   );
 }

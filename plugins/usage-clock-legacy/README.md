@@ -42,9 +42,17 @@ The folder is on the computer the Paseo daemon runs on. On macOS and Linux the s
 - Claude and Codex plan limits: share left and reset time.
 - Cost, tokens and cache hit rate for today, 7 days, 30 days and this month; cost per day; a table by model. Press a day to see its models.
 
-**Session panel** (Command Center > **Open session usage & cache clock** on an agent): the cache countdown, what the next message's context costs while warm and once cold, and the session's cost, tokens and hit rate by model.
+**Session panel** (Command Center > **Open session usage & cache clock** on an agent): the cache countdown, what the next message's context costs while warm and once cold, how full the context window is, the session's cost, tokens and hit rate by model, and the plan's limits and balance.
 
-**Composer pill** (loader 0.7 only; 0.5 and 0.6 have no pills): `52:10 · 92% · $1.24` is time until the cache goes cold, cache hit rate and session cost. Codex shows tokens in place of the clock. Press it for the session panel.
+**Composer chips** (loader 0.7 only; 0.5 and 0.6 have none), up to three per agent:
+
+| Chip | Example | Shows | Opens |
+| --- | --- | --- | --- |
+| Cache & context | `52:10 · 42% · 84k/200k` | Time until Claude's cache goes cold, then how much of the context window is in use. Codex has no clock: `18% · 180k/1M`. | Session panel |
+| Session | `92% · $1.24` | Cache hit rate and estimated cost. | Session panel |
+| Plan | `5h 91% · 7d 78% · M 58% · Bal 42 cr / 18 $` | Share **left** of each limit (`M` is the month) and the credits and money left. | Usage & cache clock |
+
+The plan chip only has what is known: each period once, with the tightest number when a plan reports it twice, and no chip when there is nothing. The balance is rounded down.
 
 ### The cache clock
 
@@ -59,6 +67,10 @@ Claude keeps a conversation's prompt cached for 5 minutes or 1 hour, counted fro
 
 The clock is an estimate from the log: Anthropic can drop a cache earlier, and changed tools or instructions also start a new one. Codex does not log how long its cache lives, so it has no clock.
 
+### The context window
+
+The tokens are those of the main conversation after its last reply. Codex logs its window. Claude Code does not, so it is worked out from the selected model: 1M for Fable, Opus 4.7, Sonnet 5, Haiku 5.5 and later, and for a model selected with `[1m]`; 200K for older ones. `CLAUDE_CODE_DISABLE_1M_CONTEXT` and, for models Claude Code does not know, `CLAUDE_CODE_MAX_CONTEXT_TOKENS` count when they are set for the Paseo daemon. If the number is wrong, as it can be behind a company gateway, set `contextWindows` below. Claude Code may compact well before the window is full.
+
 ## Costs
 
 Costs are API list prices, checked on 2026-12-28, not what a subscription charges. Included are, among others, `claude-opus-5-6`, `claude-sonnet-5-6`, `gpt-6.3-astra` and `gpt-6.2-sol`, with 5-minute and 1-hour cache writes, long-prompt prices and fast mode. A model without a known price counts as $0 and is named on the screen; add its price below. No fast mode price was known for the two Claude 5.6 models, so they count at the standard price there.
@@ -67,8 +79,14 @@ Only Claude Code and Codex are counted, on the daemon's computer. Use inside WSL
 
 ## Plan limits
 
-- **Claude:** the plugin runs Claude Code's own `claude -p /usage` on the daemon's computer, only while a view is open and at most every 5 minutes. It uses no tokens. Claude Code must be signed in with a Claude plan; an API key, Bedrock, Vertex or a `claude setup-token` token has no limits to show.
+- **Claude:** the plugin runs Claude Code's own `claude -p /usage` on the daemon's computer, only while a view is open and at most every 5 minutes. It uses no tokens. The composer chips count as an open view while a Claude session is open, and share the same 5 minutes. Claude Code must be signed in with a Claude plan; an API key, Bedrock, Vertex or a `claude setup-token` token has no limits to show.
 - **Codex:** read from Codex's logs, so they are as old as the last Codex reply. An API key has none.
+
+Monthly limits, spend limits and usage credits are read too: from `/usage` for Claude, and for Codex from its monthly window, the monthly limit a workspace sets per member, and its credits. The wording of Claude's spend lines was taken from its documentation, not from a company account; if yours are not recognized, use `monthlyBudget`.
+
+### A monthly budget
+
+When the plan does not tell what is left, set `monthlyBudget` below. The plugin subtracts this calendar month's use in the logs on this computer, at API list prices (Codex credits at $0.04 each). It is an estimate: use on other computers and special company prices are not in it. The plan's own numbers always win, and nothing is shown twice. The budget also works with `"claudeLimits": false`.
 
 ## Options
 
@@ -79,13 +97,22 @@ These loaders have no plugin settings. Options go in an optional file, `C:\Users
   "claudeLimits": true,
   "claudePath": "C:\\Users\\<you>\\AppData\\Roaming\\npm\\claude.cmd",
   "minRefreshMinutes": 5,
+  "contextWindows": { "claude": 200000, "claude-opus-5-6": 1000000 },
+  "monthlyBudget": { "claude": 200, "codex": 100, "codexCredits": 2500 },
   "prices": {
     "some-model": { "input": 3, "output": 15, "cacheRead": 0.3 }
   }
 }
 ```
 
-All fields are optional. `claudePath` is only needed when Claude Code is not found. Prices are dollars per million tokens; `cacheWrite` and `cacheWrite1h` default to 1.25 and 2 times `input`.
+All fields are optional; leave out what you do not need.
+
+| Field | Meaning |
+| --- | --- |
+| `contextWindows` | Context window in tokens, by model name, or for all models of `claude` or `codex`. Wins over what the logs say. |
+| `monthlyBudget` | What may be spent per calendar month: dollars for `claude` and `codex`, credits for `codexCredits`. |
+
+A file with a mistake pauses the Claude limits and all options until it is fixed; the limits card shows what is wrong. `claudePath` is only needed when Claude Code is not found. Prices are dollars per million tokens; `cacheWrite` and `cacheWrite1h` default to 1.25 and 2 times `input`.
 
 Logs are read from `CLAUDE_CONFIG_DIR` or `~/.claude`, and `CODEX_HOME` or `~/.codex`.
 

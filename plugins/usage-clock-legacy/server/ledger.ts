@@ -12,6 +12,7 @@ import {
   type Usage,
   type UsageReport,
 } from "../contracts.shared";
+import type { MonthSpend } from "./budget";
 import { cacheClock } from "./cache-clock";
 import { createClaudeLog, type ClaudeLogState, type ClaudeRequest } from "./claude-log";
 import {
@@ -21,6 +22,7 @@ import {
   type CodexRequest,
 } from "./codex-log";
 import { readConfig, type Config } from "./config";
+import { claudeContext, codexContext } from "./context-window";
 import { LogFile } from "./log-file";
 import { costOf, normalizeModel, type Request } from "./pricing";
 
@@ -37,6 +39,9 @@ const HISTORY_MS = 370 * 24 * 60 * 60_000;
 const LISTING_TTL_MS = 15_000;
 // The host gives up on a request after 30 seconds.
 const PATIENCE_MS = 8_000;
+// Limits should not wait for a long first scan; the app asks again.
+const SPEND_PATIENCE_MS = 2_000;
+const SPEND_TTL_MS = 30_000;
 
 type Agent = ModelUsage["agent"];
 
@@ -154,6 +159,7 @@ export class Ledger {
   private progress = { done: 0, total: 0 };
   private unreadable = new Set<string>();
   private error: string | null = null;
+  private spend: { at: number; month: string; byAgent: Record<Agent, MonthSpend> } | null = null;
 
   private readonly roots: () => LogRoots;
   private readonly now: () => number;
@@ -268,7 +274,8 @@ export class Ledger {
     return requests.filter(({ key }) => key === "" || !copied.has(key));
   }
 
-  async report(patienceMs = PATIENCE_MS): Promise<UsageReport> {
+  /** Whether all logs were read within the time given; reading goes on either way. */
+  private async refreshWithin(patienceMs: number): Promise<boolean> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const finished = await Promise.race([
       this.refresh().then(() => true),
@@ -277,7 +284,45 @@ export class Ledger {
       }),
     ]);
     clearTimeout(timer);
+    return finished;
+  }
 
+  /** What an agent cost since the first of the month; null until all logs were read once. */
+  async monthSpend(agent: Agent, patienceMs = SPEND_PATIENCE_MS): Promise<MonthSpend | null> {
+    const month = monthKey(new Date(this.now()));
+    const known = this.spend?.month === month ? this.spend : null;
+    if (known && this.now() - known.at < SPEND_TTL_MS) return known.byAgent[agent];
+    if (!(await this.refreshWithin(patienceMs))) return known?.byAgent[agent] ?? null;
+    if (this.error) throw new Error(this.error);
+    const config = readConfig();
+    const sums = { claude: new UsageSums(config), codex: new UsageSums(config) };
+    const add = (from: Agent, request: Request & { at: number }) => {
+      if (monthKey(new Date(request.at)) === month) sums[from].add(from, request);
+    };
+    for (const request of uniqueReplies(this.claude.values())) add("claude", request);
+    for (const log of this.codex.values()) {
+      for (const request of this.codexRequests(log)) add("codex", request);
+    }
+    const skippedFor = (logs: Iterable<LogFile<unknown>>) => {
+      let count = 0;
+      for (const log of logs) if (this.unreadable.has(log.file)) count += 1;
+      return count;
+    };
+    const total = ({ usage, models }: UsageSums, skippedFiles: number): MonthSpend => ({
+      usd: usage.cost,
+      unpriced: models.filter(({ priced }) => !priced).map(({ model }) => model),
+      skippedFiles,
+    });
+    const byAgent = {
+      claude: total(sums.claude, skippedFor(this.claude.values())),
+      codex: total(sums.codex, skippedFor(this.codex.values())),
+    };
+    this.spend = { at: this.now(), month, byAgent };
+    return byAgent[agent];
+  }
+
+  async report(patienceMs = PATIENCE_MS): Promise<UsageReport> {
+    const finished = await this.refreshWithin(patienceMs);
     const config = readConfig();
     const days = new Map<string, UsageSums>();
     const months = new Map<string, UsageSums>();
@@ -330,11 +375,13 @@ export class Ledger {
       usage: sums.usage,
       models: sums.models,
       clock: session.main ? cacheClock(session.main.state, model, this.now(), config) : null,
+      context: session.main ? claudeContext(session.main.state, model, config) : null,
     };
   }
 
   private async codexStatus(
     logs: LogFile<CodexLogState>[],
+    model: string | null,
     config: Config,
   ): Promise<Omit<AgentStatus, "agentId">> {
     const sums = new UsageSums(config);
@@ -343,7 +390,9 @@ export class Ledger {
       for (const parent of this.parentsOf(log)) await this.update(parent);
       for (const request of this.codexRequests(log)) sums.add("codex", request);
     }
-    return { source: "codex", usage: sums.usage, models: sums.models, clock: null };
+    const states = logs.map(({ state }) => state);
+    const context = codexContext(states, model, config);
+    return { source: "codex", usage: sums.usage, models: sums.models, clock: null, context };
   }
 
   /** Reads only the logs of the sessions asked about, so clocks never wait for a full scan. */
@@ -359,9 +408,10 @@ export class Ledger {
         usage: null,
         models: [],
         clock: null,
+        context: null,
       };
       if (claude) status = await this.claudeStatus(claude, model, config);
-      else if (codex) status = await this.codexStatus(codex, config);
+      else if (codex) status = await this.codexStatus(codex, model, config);
       statuses.push({ agentId, ...status });
     }
     return statuses;

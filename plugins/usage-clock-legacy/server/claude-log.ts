@@ -18,6 +18,14 @@ export interface CacheUse {
   request: ClaudeRequest;
 }
 
+/** The main conversation as of its last reply, cached or not. */
+interface ClaudeContext {
+  /** Null after a compaction, until the next reply. */
+  tokens: number | null;
+  model: string;
+  requestedModel: string | null;
+}
+
 export interface ClaudeLogState {
   requests: Map<string, ClaudeRequest>;
   /** By normalized model, since the last compaction. */
@@ -25,6 +33,7 @@ export interface ClaudeLogState {
   latest: CacheUse | null;
   /** Compacted, with no cached reply since. */
   compacted: boolean;
+  context: ClaudeContext | null;
 }
 
 const COMPACT = Buffer.from('"compact_boundary"');
@@ -44,6 +53,7 @@ export function createClaudeLog(): { state: ClaudeLogState; parse: LineParser } 
     caches: new Map(),
     latest: null,
     compacted: false,
+    context: null,
   };
   // When each request was sent; newer Claude Code versions log it.
   let sent: { id: string; at: number } | null = null;
@@ -98,6 +108,10 @@ export function createClaudeLog(): { state: ClaudeLogState; parse: LineParser } 
 
     // Subagent turns have their own prompt and cache.
     if (row.isSidechain === true) return;
+    const { input, output, cacheRead, cacheWrite } = state.requests.get(key) ?? request;
+    const tokens = input + output + cacheRead + cacheWrite;
+    const requestedModel = asString(row.requestedModel);
+    if (tokens > 0) state.context = { tokens, model, requestedModel };
     if (request.cacheRead + request.cacheWrite === 0) return;
     const name = normalizeModel(model);
     const requested = asString(row.promptCacheRequested);
@@ -110,7 +124,7 @@ export function createClaudeLog(): { state: ClaudeLogState; parse: LineParser } 
     else ttlMinutes = state.caches.get(name)?.ttlMinutes ?? 5;
     const use: CacheUse = {
       model,
-      requestedModel: asString(row.requestedModel),
+      requestedModel,
       startedAt: startOf(key, row, at),
       ttlMinutes,
       request: state.requests.get(key) ?? request,
@@ -139,6 +153,7 @@ export function createClaudeLog(): { state: ClaudeLogState; parse: LineParser } 
           // The next request sends a summary in place of the cached conversation.
           state.caches.clear();
           state.compacted = state.latest !== null;
+          if (state.context) state.context = { ...state.context, tokens: null };
         }
       } else if (line.includes(USER)) {
         prompt = Buffer.from(line);

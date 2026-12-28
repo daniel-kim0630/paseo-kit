@@ -1,9 +1,13 @@
 import {
   cacheHitRate,
+  limitTag,
   totalTokens,
   type AgentStatus,
+  type Balance,
   type CacheClock,
   type LimitWindow,
+  type ProviderLimits,
+  type SessionContext,
 } from "../contracts.shared";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -33,6 +37,27 @@ export function formatCost(cost: number): string {
   if (cost < 99.995) return `$${cost.toFixed(2)}`;
   if (cost < 999.5) return `$${Math.round(cost)}`;
   return `$${(cost / 1000).toFixed(1)}K`;
+}
+
+/** A context size: "850", "84k", "828k", "1M", "1.05M". */
+export function formatContext(tokens: number): string {
+  if (tokens < 999.5) return `${Math.round(Math.max(tokens, 0))}`;
+  if (tokens < 999_500) return `${Math.round(tokens / 1000)}k`;
+  return `${Number((tokens / 1_000_000).toFixed(2))}M`;
+}
+
+/** "42 cr", "1,240 cr", "18 $", "4.53 $". Rounded down, so it never shows more than there is. */
+export function formatAmount(amount: number, unit: Balance["unit"]): string {
+  const sign = unit === "credits" ? "cr" : unit;
+  // Whole credits; cents only while they matter.
+  const steps = unit === "credits" || amount >= 10 ? 1 : 100;
+  // The small addition keeps 4.53 * 100 = 452.99… from losing a cent.
+  const floored = Math.floor(Math.max(0, amount) * steps + 1e-6) / steps;
+  if (floored === 0 && amount > 0) return `<${1 / steps} ${sign}`;
+  const text = Number.isInteger(floored)
+    ? `${floored}`.replace(/\B(?=(?:\d{3})+$)/g, ",")
+    : floored.toFixed(2);
+  return `${text} ${sign}`;
 }
 
 /** Whole percent, but never "100%" or "0%" for something that is not. */
@@ -127,4 +152,94 @@ export function pillText(status: AgentStatus, now: number): string | null {
   ]
     .filter(Boolean)
     .join(" · ");
+}
+
+/** The share of the context window in use; null while either is unknown. */
+export function contextFraction(context: SessionContext | null): number | null {
+  if (!context || context.tokens === null || !context.window) return null;
+  return context.tokens / context.window;
+}
+
+/** "42% · 84k/200k", or "84k" when the window is unknown. */
+export function contextText(context: SessionContext | null): string | null {
+  if (!context || context.tokens === null) return null;
+  const fraction = contextFraction(context);
+  if (fraction === null || !context.window) return formatContext(context.tokens);
+  const sizes = `${formatContext(context.tokens)}/${formatContext(context.window)}`;
+  return `${formatPercent(fraction)} · ${sizes}`;
+}
+
+const joined = (parts: (string | null)[]) => parts.filter(Boolean).join(" · ") || null;
+
+/** First chip: "52:10 · 42% · 84k/200k"; Codex has no clock. */
+export function cacheChipText({ clock, context }: AgentStatus, now: number): string | null {
+  return joined([clock && clockLabel(clock, now), contextText(context)]);
+}
+
+/** Second chip: "92% · $1.24", or the tokens when neither is known. */
+export function sessionChipText({ usage, models }: AgentStatus): string | null {
+  if (!usage || totalTokens(usage) === 0) return null;
+  const hit = cacheHitRate(usage);
+  return (
+    joined([
+      hit === null ? null : formatPercent(hit),
+      models.some(({ priced }) => priced) ? formatCost(usage.cost) : null,
+    ]) ?? formatTokens(totalTokens(usage))
+  );
+}
+
+/** The share left of a limit, from 0 to 1. */
+export const limitLeft = ({ usedPercent }: LimitWindow): number =>
+  Math.min(1, Math.max(0, 1 - usedPercent / 100));
+
+/** One entry per period, the tightest: a plan can report the same month more than once. */
+export function chipLimits(limits: ProviderLimits, now: number): { tag: string; left: number }[] {
+  const byTag = new Map<string, number>();
+  for (const window of limits.windows) {
+    const tag = limitTag(window.label);
+    // After its reset the old number no longer holds.
+    if (!tag || (window.resetsAt !== null && window.resetsAt <= now)) continue;
+    byTag.set(tag, Math.min(byTag.get(tag) ?? 1, limitLeft(window)));
+  }
+  // The month goes last, next to the balance.
+  return [...byTag]
+    .map(([tag, left]) => ({ tag, left }))
+    .sort((a, b) => Number(a.tag === "M") - Number(b.tag === "M"));
+}
+
+/** "Bal 42 cr / 18 $"; the smallest amount left per unit, as that is what runs out first. */
+export function balanceText({ balances }: ProviderLimits): string | null {
+  const byUnit = new Map<Balance["unit"], number>();
+  for (const { unit, remaining } of balances) {
+    if (remaining !== null) byUnit.set(unit, Math.min(byUnit.get(unit) ?? Infinity, remaining));
+  }
+  if (byUnit.size === 0) return null;
+  const amounts = [...byUnit]
+    .sort(([a], [b]) => Number(b === "credits") - Number(a === "credits"))
+    .map(([unit, amount]) => formatAmount(amount, unit));
+  return `Bal ${amounts.join(" / ")}`;
+}
+
+/** Third chip: "5h 91% · 7d 78% · M 58% · Bal 42 cr / 18 $". */
+export function limitsChipText(limits: ProviderLimits | null, now: number): string | null {
+  if (!limits) return null;
+  return joined([
+    ...chipLimits(limits, now).map(({ tag, left }) => `${tag} ${formatPercent(left)}`),
+    balanceText(limits),
+  ]);
+}
+
+/** One balance in words, for the limits card. */
+export function balanceDetail(balance: Balance): string {
+  const { unit, remaining, used, limit, unlimited, source } = balance;
+  const amount = (value: number) => formatAmount(value, unit);
+  const parts = [
+    remaining === null
+      ? null
+      : `${amount(remaining)} left${limit === null ? "" : ` of ${amount(limit)}`}`,
+    used === null ? null : `${amount(used)} used`,
+    unlimited ? "no limit" : null,
+    source === "budget" ? "estimate" : null,
+  ];
+  return parts.filter(Boolean).join(" · ");
 }

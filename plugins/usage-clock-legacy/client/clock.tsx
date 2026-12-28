@@ -1,8 +1,10 @@
 import { View } from "react-native";
-import type { CacheClock } from "../contracts.shared";
+import type { CacheClock, SessionContext } from "../contracts.shared";
 import {
   clockExplanation,
   clockLabel,
+  contextFraction,
+  formatContext,
   formatCost,
   formatPercent,
   formatTokens,
@@ -56,6 +58,45 @@ export function BigClock({
       <Label color={palette.muted} size={12}>
         {clock.model} · {formatTokens(clock.contextTokens)} context ·{" "}
         {formatPercent(clock.lastHitRate)} of the last prompt from cache
+      </Label>
+    </View>
+  );
+}
+
+/** Muted until the context window fills up. */
+export function contextColor(palette: Palette, context: SessionContext | null): string {
+  const used = contextFraction(context) ?? 0;
+  if (used >= 0.9) return palette.bad;
+  return used >= 0.75 ? palette.warn : palette.muted;
+}
+
+export function ContextUsage({ palette, context }: { palette: Palette; context: SessionContext }) {
+  const { tokens, window, model } = context;
+  const used = contextFraction(context);
+  const color = contextColor(palette, context);
+  if (tokens === null) {
+    return (
+      <Label color={palette.muted}>
+        The conversation was compacted. Its new size is known after the next reply.
+      </Label>
+    );
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <Label color={palette.text} size={20} bold>
+        {used === null ? `${formatContext(tokens)} tokens` : `${formatPercent(used)} used`}
+      </Label>
+      {used === null ? null : (
+        <Meter
+          palette={palette}
+          fraction={used}
+          color={color === palette.muted ? palette.good : color}
+        />
+      )}
+      <Label color={palette.muted} size={12}>
+        {window === null
+          ? `Window size unknown for ${model}. Set contextWindows in usage-clock.json.`
+          : `${formatContext(tokens)} of ${formatContext(window)} · ${formatContext(Math.max(0, window - tokens))} free · ${model}`}
       </Label>
     </View>
   );

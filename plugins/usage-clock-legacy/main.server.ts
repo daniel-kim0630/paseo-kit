@@ -1,6 +1,8 @@
 import type { AgentStatusInput, Limits, UsageReport } from "./contracts.shared";
+import { withBudget } from "./server/budget";
 import { ClaudeLimits } from "./server/claude-limits";
-import { currentWindows } from "./server/codex-log";
+import { currentBalances, currentWindows } from "./server/codex-log";
+import { readConfig } from "./server/config";
 import { Ledger } from "./server/ledger";
 
 const ledger = new Ledger();
@@ -16,7 +18,7 @@ export async function readAgentStatus({ agents }: AgentStatusInput) {
 }
 
 async function codexLimits(): Promise<Limits["codex"]> {
-  const base = { windows: [], detail: null, observedAt: null, refreshing: false };
+  const base = { windows: [], balances: [], detail: null, observedAt: null, refreshing: false };
   try {
     const reading = await ledger.codexLimits();
     if (!reading) {
@@ -27,6 +29,7 @@ async function codexLimits(): Promise<Limits["codex"]> {
     }
     return {
       windows: currentWindows(reading, Date.now()),
+      balances: currentBalances(reading, Date.now()),
       detail: reading.detail,
       observedAt: reading.observedAt,
       problem: null,
@@ -39,6 +42,7 @@ async function codexLimits(): Promise<Limits["codex"]> {
 
 const IDLE_LIMITS: Limits["claude"] = {
   windows: [],
+  balances: [],
   detail: null,
   observedAt: null,
   problem: null,
@@ -52,8 +56,11 @@ export async function readLimits({
   refresh?: boolean;
   only?: "claude" | "codex";
 }): Promise<Limits> {
-  return {
-    claude: only === "codex" ? IDLE_LIMITS : claudeLimits.read(refresh),
-    codex: only === "claude" ? IDLE_LIMITS : await codexLimits(),
-  };
+  const budgeted = (agent: "claude" | "codex", limits: Limits["claude"]) =>
+    withBudget(agent, limits, readConfig(), (name) => ledger.monthSpend(name), Date.now());
+  const [claude, codex] = await Promise.all([
+    only === "codex" ? IDLE_LIMITS : budgeted("claude", claudeLimits.read(refresh)),
+    only === "claude" ? IDLE_LIMITS : codexLimits().then((limits) => budgeted("codex", limits)),
+  ]);
+  return { claude, codex };
 }

@@ -4,28 +4,44 @@ import path from "node:path";
 import { z } from "zod";
 
 // Paseo 0.5 to 0.7 have no plugin settings, so the few options live in an optional JSON file.
-const configSchema = z.object({
-  /** Run `claude -p /usage` for the Claude plan limits. */
-  claudeLimits: z.boolean().default(true),
-  /** The claude executable, when it is neither on PATH nor in a usual install folder. */
-  claudePath: z.string().default(""),
-  minRefreshMinutes: z.number().min(1).max(1440).default(5),
-  /** Dollars per million tokens, for models this plugin has no or another price for. */
-  prices: z
-    .record(
-      z.string(),
-      z.object({
-        input: z.number(),
-        output: z.number(),
-        cacheRead: z.number(),
-        /** Defaults to 1.25 times the input price. */
-        cacheWrite: z.number().optional(),
-        /** Claude's 1-hour cache; defaults to twice the input price. */
-        cacheWrite1h: z.number().optional(),
-      }),
-    )
-    .default({}),
-});
+const configSchema = z
+  .object({
+    /** Run `claude -p /usage` for the Claude plan limits. */
+    claudeLimits: z.boolean().default(true),
+    /** The claude executable, when it is neither on PATH nor in a usual install folder. */
+    claudePath: z.string().default(""),
+    minRefreshMinutes: z.number().finite().min(1).max(1440).default(5),
+    /** Dollars per million tokens, for models this plugin has no or another price for. */
+    prices: z
+      .record(
+        z.string(),
+        z
+          .object({
+            input: z.number().finite(),
+            output: z.number().finite(),
+            cacheRead: z.number().finite(),
+            /** Defaults to 1.25 times the input price. */
+            cacheWrite: z.number().finite().optional(),
+            /** Claude's 1-hour cache; defaults to twice the input price. */
+            cacheWrite1h: z.number().finite().optional(),
+          })
+          .strict(),
+      )
+      .default({}),
+    /** Context window sizes in tokens, by model name or for all of "claude" or "codex". */
+    contextWindows: z.record(z.string(), z.number().finite().int().min(1000)).default({}),
+    /** What may be spent per calendar month, for plans that do not tell what is left. */
+    monthlyBudget: z
+      .object({
+        /** Dollars, compared with the month's logs at API list prices. */
+        claude: z.number().finite().positive().optional(),
+        codex: z.number().finite().positive().optional(),
+        codexCredits: z.number().finite().positive().optional(),
+      })
+      .strict()
+      .default({}),
+  })
+  .strict();
 
 export type Config = z.infer<typeof configSchema>;
 

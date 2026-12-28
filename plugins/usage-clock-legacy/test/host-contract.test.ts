@@ -44,13 +44,34 @@ const report: UsageReport = {
 };
 const limits: Limits = {
   claude: {
-    windows: [{ label: "Current session", usedPercent: 9, resetsAt: null, resetsText: "soon" }],
+    windows: [
+      { label: "Current session", usedPercent: 9, resetsAt: null, resetsText: "soon" },
+      { label: "Monthly spend limit", usedPercent: 42, resetsAt: null, resetsText: null },
+    ],
+    balances: [
+      {
+        label: "Monthly spend limit",
+        unit: "$",
+        remaining: 58,
+        used: 42,
+        limit: 100,
+        unlimited: false,
+        source: "plan",
+      },
+    ],
     detail: null,
     observedAt: Date.now(),
     problem: null,
     refreshing: false,
   },
-  codex: { windows: [], detail: null, observedAt: null, problem: "No Codex", refreshing: false },
+  codex: {
+    windows: [],
+    balances: [],
+    detail: null,
+    observedAt: null,
+    problem: "No Codex",
+    refreshing: false,
+  },
 };
 
 const defineRpc = (contract: unknown) => contract;
@@ -70,6 +91,9 @@ async function app(t: TestContext, release: Release) {
   const state = {
     agents,
     clock: clock(),
+    limits,
+    limitsFail: false,
+    limitsAsked: [] as unknown[],
     asked: [] as unknown[],
     pills: new Map<string, { agentId: string; Component: React.FC<never>; onPress(): void }>(),
     opened: [] as unknown[],
@@ -98,11 +122,16 @@ async function app(t: TestContext, release: Release) {
       usage,
       models,
       clock: state.clock,
+      context: { tokens: 84_000, window: 200_000, model: "claude-opus-4-6" },
     });
     if (contract.name === "agents.status") state.asked.push(input);
+    if (contract.name === "limits.read") {
+      state.limitsAsked.push(input);
+      if (state.limitsFail) throw new Error("offline");
+    }
     const answers: Record<string, () => unknown> = {
       "usage.report": () => report,
-      "limits.read": () => limits,
+      "limits.read": () => state.limits,
       "agents.status": () => ({
         now: Date.now(),
         agents: (input as { agents: { agentId: string }[] }).agents.map((a) => status(a.agentId)),
@@ -129,6 +158,7 @@ async function app(t: TestContext, release: Release) {
       paseo,
       rpc,
       openPanel: (...args: unknown[]) => state.opened.push(args),
+      openSurface: (...args: unknown[]) => state.opened.push(args),
       addComposerPill(pill: { id: string; agentId: string } & never) {
         assert.match((pill as { id: string }).id, /^[a-z][a-z0-9-]*$/);
         assert.ok(!state.pills.has((pill as { id: string }).id), "duplicate pill");
@@ -150,7 +180,12 @@ async function app(t: TestContext, release: Release) {
   const modules = {
     react: React,
     "react/jsx-runtime": jsxRuntime,
-    "react-native": { View: "View", Text: "Text", ScrollView: "ScrollView", Pressable: "Pressable" },
+    "react-native": {
+      View: "View",
+      Text: "Text",
+      ScrollView: "ScrollView",
+      Pressable: "Pressable",
+    },
     "@getpaseo/plugin": sdk,
     "@getpaseo/plugin/server": { defineRpc },
     "@tanstack/react-query": ReactQuery,
@@ -256,6 +291,11 @@ for (const release of ["0.5", "0.7"] as const) {
     const session = await render(t, panel.Component, props);
     assert.match(session.text(), /59:5\d/);
     assert.match(session.text(), /\$0\.04 while warm, \$1\.60 once cold/);
+    assert.match(session.text(), /Context window\n42% used\n84k of 200k · 116k free · claude-opus/);
+    assert.match(
+      session.text(),
+      /Monthly spend limit: 58% left\n+58 \$ left of 100 \$ · 42 \$ used/,
+    );
     assert.deepEqual(state.asked.at(-1), {
       agents: [{ agentId: "Agent_1", sessionId: "native", model: "opus" }],
     });
@@ -282,24 +322,77 @@ test("the clock runs down in the panel and turns cold by itself", async (t) => {
   assert.match(session.text(), /Went cold/);
 });
 
-test("0.7: every agent with usage has a pill until it is archived", async (t) => {
+const settle = (ms = 20) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+const chipNames = (pills: Map<string, unknown>) => [...pills.keys()];
+
+test("0.7: every agent with usage has three chips until it is archived", async (t) => {
   const { state } = await app(t, "0.7");
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  const [pill] = state.pills.values();
-  assert.equal(state.pills.size, 1);
-  assert.ok(pill);
-  const view = await render(t, pill.Component, { agentId: "Agent_1", workspaceId: "w1" });
-  assert.match(view.text(), /^59:5\d · 90% · \$1\.24\n$/);
-  pill.onPress();
-  assert.deepEqual(state.opened, [["session", { workspaceId: "w1", agentId: "Agent_1" }]]);
+  await settle();
+  assert.deepEqual(chipNames(state.pills), [
+    "usage-cache-agent-1",
+    "usage-session-agent-1",
+    "usage-limits-agent-1",
+  ]);
+  const props = { agentId: "Agent_1", workspaceId: "w1" };
+  const views = [];
+  for (const { Component } of state.pills.values()) views.push(await render(t, Component, props));
+  const [cache, session, planned] = views.map((view) => view.text());
+  assert.match(cache ?? "", /^59:5\d · 42% · 84k\/200k\n$/);
+  assert.equal(session, "90% · $1.24\n");
+  assert.equal(planned, "5h 91% · M 58% · Bal 58 $\n");
+  for (const { onPress } of state.pills.values()) onPress();
+  const panel = ["session", { workspaceId: "w1", agentId: "Agent_1" }];
+  assert.deepEqual(state.opened, [panel, panel, ["usage"]]);
+  // Only the agent in use is asked about, and never with `refresh`.
+  assert.deepEqual(state.limitsAsked, [{ only: "claude" }]);
+
+  // An update of the agent reads its status again, but not the limits.
+  const asked = state.asked.length;
+  for (const notify of state.subscribers) notify();
+  await settle(2100);
+  assert.equal(state.asked.length, asked + 1);
+  assert.equal(state.limitsAsked.length, 1);
 
   state.agents = [];
-  await act(async () => {
-    for (const notify of state.subscribers) notify();
-    await new Promise((resolve) => setTimeout(resolve, 2100));
-  });
+  for (const notify of state.subscribers) notify();
+  await settle(2100);
   assert.equal(state.pills.size, 0);
-  assert.equal(view.text(), "");
+  for (const view of views) assert.equal(view.text(), "");
   for (const stop of state.cleanups.splice(0)) stop();
   assert.equal(state.subscribers.size, 0);
+});
+
+test("0.7: two agents get their own chips, and stopping removes all of them", async (t) => {
+  const { state } = await app(t, "0.7");
+  const [first] = state.agents;
+  assert.ok(first);
+  state.agents = [first, { ...first, id: "Agent_2" }];
+  for (const notify of state.subscribers) notify();
+  await settle(2100);
+  assert.equal(state.pills.size, 6);
+  assert.equal(new Set([...state.pills.values()].map(({ agentId }) => agentId)).size, 2);
+  for (const stop of state.cleanups.splice(0)) stop();
+  assert.equal(state.pills.size, 0);
+});
+
+test("0.7: without limits the other chips stay, and the third comes when they are known", async (t) => {
+  t.mock.method(console, "warn", () => {});
+  const { state } = await app(t, "0.7");
+  state.limitsFail = true;
+  await settle();
+  assert.deepEqual(chipNames(state.pills), ["usage-cache-agent-1", "usage-session-agent-1"]);
+
+  // Nothing to show yet: the daemon is still reading.
+  state.limitsFail = false;
+  const claude = { ...limits.claude, windows: [], balances: [], refreshing: true };
+  state.limits = { ...limits, claude };
+  for (const notify of state.subscribers) notify();
+  await settle(2200);
+  assert.equal(state.limitsAsked.length, 2);
+  assert.equal(state.pills.size, 2);
+
+  state.limits = limits;
+  await settle(5200);
+  assert.equal(state.limitsAsked.length, 3);
+  assert.deepEqual(chipNames(state.pills).at(-1), "usage-limits-agent-1");
 });

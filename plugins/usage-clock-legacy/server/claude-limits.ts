@@ -2,10 +2,10 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { LimitWindow, ProviderLimits } from "../contracts.shared";
+import type { Balance, LimitWindow, ProviderLimits } from "../contracts.shared";
 import { readConfigState, type Config, type ConfigReadResult } from "./config";
 import { parseJson } from "./log-file";
-import { parseUsageText } from "./usage-text";
+import { parseUsage } from "./usage-text";
 
 // `claude -p /usage` is a local Claude Code command: no model turn and no tokens. Claude Code reads
 // the numbers with its own sign-in; this plugin never touches a Claude token.
@@ -177,6 +177,7 @@ interface ClaudeLimitsDeps {
  */
 export class ClaudeLimits {
   private windows: LimitWindow[] = [];
+  private balances: Balance[] = [];
   private observedAt: number | null = null;
   private problem: string | null = null;
   private attemptedAt: number | null = null;
@@ -204,6 +205,7 @@ export class ClaudeLimits {
     if (configError) {
       return {
         windows: [],
+        balances: [],
         detail: null,
         observedAt: null,
         problem: configError,
@@ -212,7 +214,14 @@ export class ClaudeLimits {
     }
     if (!config.claudeLimits) {
       const problem = "Turned off in usage-clock.json.";
-      return { windows: [], detail: null, observedAt: null, problem, refreshing: false };
+      return {
+        windows: [],
+        balances: [],
+        detail: null,
+        observedAt: null,
+        problem,
+        refreshing: false,
+      };
     }
     const interval = config.minRefreshMinutes * 60_000;
     const backoff = Math.max(interval, Math.min(interval * 2 ** this.failures, MAX_BACKOFF_MS));
@@ -225,6 +234,7 @@ export class ClaudeLimits {
     }
     return {
       windows: this.windows,
+      balances: this.balances,
       detail: null,
       observedAt: this.observedAt,
       problem: this.problem,
@@ -246,13 +256,14 @@ export class ClaudeLimits {
           'Claude Code was not found on this computer. Set "claudePath" in usage-clock.json.',
         );
       }
-      const windows = parseUsageText(await this.deps.run(claude), this.deps.now());
-      if (windows.length === 0) {
+      const { windows, balances } = parseUsage(await this.deps.run(claude), this.deps.now());
+      if (windows.length + balances.length === 0) {
         throw new Error(
           "Claude Code shows no plan limits for this sign-in (as with an API key, Bedrock, Vertex or a setup token).",
         );
       }
       this.windows = windows;
+      this.balances = balances;
       this.observedAt = this.deps.now();
       this.problem = null;
       this.failures = 0;

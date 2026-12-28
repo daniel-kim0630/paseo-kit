@@ -213,3 +213,56 @@ test("finds the logs in the usual and the configured folders", () => {
     main: false,
   });
 });
+
+test("adds up each agent's spend of this calendar month, once the logs are read", async (t) => {
+  const { ledger, claudeLog, codexLog, advance } = await setUp(t);
+  const file = await writeLog(claudeLog("s1.jsonl"), [
+    reply({ input: 0, output: 50_000 }),
+    reply({ id: "before", at: T0 - 40 * 24 * 60 * MINUTE, output: 1_000_000 }),
+    reply({ id: "odd", model: "claude-unheard-of" }),
+  ]);
+  const used = codexTokens(1_000_000, 0, 0);
+  await writeLog(codexLog(`${CODEX_ID}.jsonl`), [
+    codexMeta(CODEX_ID),
+    codexTurn("gpt-5-mini"),
+    codexCount(used, used),
+  ]);
+  for (let index = 0; index < 50; index += 1) {
+    const old = reply({ id: `m${index}`, at: T0 - 40 * 24 * 60 * MINUTE });
+    await writeLog(claudeLog(`old${index}.jsonl`), [old]);
+  }
+  assert.equal(await ledger.monthSpend("claude", 0), null);
+  await ledger.report();
+  const claude = await ledger.monthSpend("claude");
+  assert.ok(Math.abs((claude?.usd ?? 0) - 1) < 1e-9);
+  assert.deepEqual(claude?.unpriced, ["claude-unheard-of"]);
+  assert.ok(Math.abs(((await ledger.monthSpend("codex"))?.usd ?? 0) - 0.25) < 1e-9);
+
+  // Polls within half a minute share one count.
+  await appendFile(file, jsonl([reply({ id: "more", input: 0, output: 50_000 })]));
+  assert.equal((await ledger.monthSpend("claude"))?.usd, claude?.usd);
+  assert.equal(claude?.skippedFiles, 0);
+  advance(MINUTE);
+  assert.ok(Math.abs(((await ledger.monthSpend("claude"))?.usd ?? 0) - 2) < 1e-9);
+});
+
+test("sessions of both agents come with their context window", async (t) => {
+  const { ledger, claudeLog, codexLog } = await setUp(t);
+  await writeLog(claudeLog("s1.jsonl"), [reply({ input: 0, output: 100, read: 83_900 })]);
+  const used = codexTokens(1000, 0, 10);
+  const row = codexCount(used, used);
+  await writeLog(codexLog(`${CODEX_ID}.jsonl`), [
+    codexMeta(CODEX_ID),
+    codexTurn("gpt-6.3-astra"),
+    {
+      ...row,
+      payload: { ...row.payload, info: { ...row.payload.info, model_context_window: 828_400 } },
+    },
+  ]);
+  const [claude, codex] = await ledger.agents([
+    { agentId: "a", sessionId: "s1", model: "opus" },
+    { agentId: "b", sessionId: CODEX_ID, model: null },
+  ]);
+  assert.equal(claude?.context?.tokens, 84_000);
+  assert.deepEqual(codex?.context, { tokens: 1010, window: 828_400, model: "gpt-6.3-astra" });
+});

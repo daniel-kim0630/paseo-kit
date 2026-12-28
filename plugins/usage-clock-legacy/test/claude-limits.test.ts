@@ -4,7 +4,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { ClaudeLimits, locateClaude, runUsage, spawnSpec } from "../server/claude-limits";
 import { DEFAULT_CONFIG, readConfigState } from "../server/config";
-import { parseResetTime, parseUsageText } from "../server/usage-text";
+import { parseResetTime, parseUsage, parseUsageText } from "../server/usage-text";
 import { MINUTE, T0, tempDir } from "./fixtures";
 
 const USAGE = `You are currently using your subscription
@@ -75,21 +75,25 @@ test("finds claude on PATH, in npm's folder on Windows, or where configured", as
   assert.equal(await find(path.join(home, "missing.exe")), null);
 });
 
-test("runs claude and passes on its answer or its error", { skip: process.platform === "win32" }, async (t) => {
-  const file = path.join(await tempDir(t), "claude");
-  const script = async (body: string) => {
-    await writeFile(file, `#!/bin/sh\n${body}\n`);
-    await chmod(file, 0o755);
-  };
-  await script(`echo '{"is_error":false,"result":"Current session: 1% used"}'`);
-  assert.equal(await runUsage(file), "Current session: 1% used");
-  await script(`echo '{"is_error":true,"result":"Please run /login"}'; exit 1`);
-  await assert.rejects(runUsage(file), /Please run \/login/);
-  await script("echo broken >&2; exit 3");
-  await assert.rejects(runUsage(file), /broken/);
-  await script("exit 3");
-  await assert.rejects(runUsage(file), /exit code 3/);
-});
+test(
+  "runs claude and passes on its answer or its error",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const file = path.join(await tempDir(t), "claude");
+    const script = async (body: string) => {
+      await writeFile(file, `#!/bin/sh\n${body}\n`);
+      await chmod(file, 0o755);
+    };
+    await script(`echo '{"is_error":false,"result":"Current session: 1% used"}'`);
+    assert.equal(await runUsage(file), "Current session: 1% used");
+    await script(`echo '{"is_error":true,"result":"Please run /login"}'; exit 1`);
+    await assert.rejects(runUsage(file), /Please run \/login/);
+    await script("echo broken >&2; exit 3");
+    await assert.rejects(runUsage(file), /broken/);
+    await script("exit 3");
+    await assert.rejects(runUsage(file), /exit code 3/);
+  },
+);
 
 test("asks at most every few minutes, backs off after failures and keeps old numbers", async (t) => {
   t.mock.method(console, "warn", () => {});
@@ -156,7 +160,7 @@ test("fails closed and reports an error when usage-clock.json is invalid or unre
   const badPriceFile = path.join(dir, "bad-price.json");
   await writeFile(
     badPriceFile,
-    JSON.stringify({ claudeLimits: false, prices: { "x": { input: "nope" } } }),
+    JSON.stringify({ claudeLimits: false, prices: { x: { input: "nope" } } }),
   );
   const state1 = readConfigState(badPriceFile);
   assert.equal(state1.config.claudeLimits, false);
@@ -196,9 +200,117 @@ test("fails closed and reports an error when usage-clock.json is invalid or unre
   }
 });
 
-test("rejects and unblocks when claude -p /usage times out", { skip: process.platform === "win32" }, async (t) => {
-  const file = path.join(await tempDir(t), "claude-hang");
-  await writeFile(file, "#!/bin/sh\nsleep 30\n");
-  await chmod(file, 0o755);
-  await assert.rejects(runUsage(file, 150), /took too long/);
+test(
+  "rejects and unblocks when claude -p /usage times out",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const file = path.join(await tempDir(t), "claude-hang");
+    await writeFile(file, "#!/bin/sh\nsleep 30\n");
+    await chmod(file, 0o755);
+    await assert.rejects(runUsage(file, 150), /took too long/);
+  },
+);
+
+test("reads monthly limits and what is left of them in every known wording", () => {
+  const RESET = Date.parse("2027-01-01T00:00:00Z");
+  const read = (line: string) => {
+    const { windows, balances } = parseUsage(line, T0);
+    return [
+      windows.map(({ label, usedPercent, resetsAt }) => [label, usedPercent, resetsAt]),
+      balances.map(({ label, unit, remaining, used, limit }) => [
+        label,
+        unit,
+        remaining,
+        used,
+        limit,
+      ]),
+    ];
+  };
+  const monthly = "Monthly spend limit";
+  for (const line of [
+    "Spend limit: 54% used · $270.00 / $500.00 spent this month · resets Jan 1 at 12am (UTC)",
+    "Spend limit: $270.00 / $500.00 spent this month · 54% used · resets Jan 1 at 12am (UTC)",
+    "Spend limit: 54% used · resets Jan 1 at 12am (UTC) · $270 / $500 spent",
+  ]) {
+    assert.deepEqual(read(line), [[[monthly, 54, RESET]], [[monthly, "$", 230, 270, 500]]], line);
+  }
+  // Without amounts, the reset on the first says it is monthly.
+  assert.deepEqual(read("Spend limit: 63% used · resets Jan 1 at 12am (UTC)"), [
+    [[monthly, 63, RESET]],
+    [],
+  ]);
+  assert.equal(
+    parseUsage("Spend limit: 63% used · resets Dec 29 at 12am (UTC)", T0).windows[0]?.label,
+    "Spend limit",
+  );
+  assert.deepEqual(read("Current month (all models): 42% used · resets Jan 1 at 12am (UTC)"), [
+    [["Current month (all models)", 42, RESET]],
+    [],
+  ]);
+  const credits = "Monthly usage credits";
+  assert.deepEqual(read("Usage credits: $12.50 of $50.00 spent (25% used)"), [
+    [[credits, 25, null]],
+    [[credits, "$", 37.5, 12.5, 50]],
+  ]);
+  assert.deepEqual(read("Extra usage: €1,250.00 / €5K spent"), [
+    [["Monthly extra usage", 25, null]],
+    [["Monthly extra usage", "€", 3750, 1250, 5000]],
+  ]);
+  assert.deepEqual(read("Credit balance: $37.50"), [
+    [],
+    [["Credit balance", "$", 37.5, null, null]],
+  ]);
+  // Overspent is empty, not negative.
+  assert.deepEqual(read("Monthly spend limit: $60 / $50")[1], [[monthly, "$", 0, 60, 50]]);
+  assert.equal(parseUsage("Usage credits: Unlimited", T0).balances[0]?.unlimited, true);
+  assert.deepEqual(read("Spend (UTC): $13.06 today · $80.76 this week · $272.06 this month"), [
+    [],
+    [["Monthly spend (UTC)", "$", null, 272.06, null]],
+  ]);
+  for (const line of [
+    "Total cost: $0.55",
+    "  60%  Start fresh · run /clear",
+    "Top skills: /a 17%",
+    "Extra usage: -$8 remaining",
+    "Extra usage: $-8 remaining",
+    "Credit balance: −$12.50",
+    "Spend limit: -$5 / $50 spent",
+    "Spend limit: $10 / -$50 spent",
+    `Spend limit: $${"9".repeat(400)} / $50 spent`,
+  ]) {
+    assert.deepEqual(read(line), [[], []], line);
+  }
+});
+
+test("passes on the balance, also when there is no limit window", async () => {
+  const limits = new ClaudeLimits({
+    config: () => DEFAULT_CONFIG,
+    locate: async () => "claude",
+    run: async () => "Spend (UTC): $1 today · $2 this week · $3 this month",
+    now: () => T0,
+  });
+  limits.read();
+  await limits.settled();
+  const { balances, problem } = limits.read();
+  assert.equal(balances[0]?.used, 3);
+  assert.equal(problem, null);
+});
+
+test("polling every few seconds runs claude once per interval", async () => {
+  let now = T0;
+  let runs = 0;
+  const limits = new ClaudeLimits({
+    config: () => ({ ...DEFAULT_CONFIG, minRefreshMinutes: 10 }),
+    locate: async () => "claude",
+    run: async () => {
+      runs += 1;
+      return USAGE;
+    },
+    now: () => now,
+  });
+  for (; now < T0 + 30 * MINUTE; now += 5_000) {
+    limits.read();
+    await limits.settled();
+  }
+  assert.equal(runs, 3);
 });

@@ -101,7 +101,7 @@ export function useLimits(only?: "claude" | "codex") {
     queryKey: key,
     queryFn: () => read(only ? { only } : {}),
     refetchInterval: ({ state }) =>
-      only !== "codex" && state.data?.claude.refreshing ? 2000 : 60_000,
+      state.data?.claude.refreshing || state.data?.codex.refreshing ? 2000 : 60_000,
   });
   return {
     ...query,

@@ -1,4 +1,4 @@
-import type { LimitWindow } from "../contracts.shared";
+import type { Balance, LimitWindow } from "../contracts.shared";
 import { asNumber, asObject, asString, parseJson, type LineParser } from "./log-file";
 import type { Request } from "./pricing";
 
@@ -12,6 +12,23 @@ export interface CodexLimitsReading {
   observedAt: number;
   windows: { minutes: number; usedPercent: number; resetsAt: number | null }[];
   detail: string | null;
+  credits: { balance: number | null; unlimited: boolean } | null;
+  /** The monthly limit a workspace sets for one member. */
+  monthly: {
+    unit: "$" | "credits";
+    used: number | null;
+    /** Null when unlimited. */
+    limit: number | null;
+    usedPercent: number | null;
+    resetsAt: number | null;
+  } | null;
+}
+
+export interface CodexContext {
+  at: number;
+  tokens: number;
+  window: number | null;
+  model: string;
 }
 
 export interface CodexLogState {
@@ -19,6 +36,8 @@ export interface CodexLogState {
   /** The thread this one was forked or spawned from; its history may be copied into this log. */
   parentId: string | null;
   limits: CodexLimitsReading | null;
+  /** As of the last reply or compaction. */
+  context: CodexContext | null;
 }
 
 type Json = Record<string, unknown>;
@@ -57,6 +76,42 @@ function readWindow(value: unknown, defaultMinutes: number) {
   ];
 }
 
+/** Amounts are logged as decimal strings. */
+function readAmount(value: unknown): number | null {
+  const amount = typeof value === "string" && value.trim() ? Number(value) : value;
+  return typeof amount === "number" && Number.isFinite(amount) ? Math.max(0, amount) : null;
+}
+
+function readCredits(value: unknown): CodexLimitsReading["credits"] {
+  const raw = asObject(value);
+  if (raw?.unlimited === true) return { balance: null, unlimited: true };
+  const balance = raw?.has_credits === true ? readAmount(raw.balance) : null;
+  return balance === null ? null : { balance, unlimited: false };
+}
+
+function readMonthly(value: unknown): CodexLimitsReading["monthly"] {
+  const raw = asObject(value);
+  if (!raw) return null;
+  const used = readAmount(raw.used);
+  const limit = readAmount(raw.limit);
+  // Says 100 for an unlimited one, which means nothing.
+  const left = raw.limit === "unlimited" ? null : readAmount(raw.remaining_percent);
+  if (used === null && left === null && limit === null) return null;
+  let usedPercent = left === null ? null : Math.max(0, 100 - left);
+  if (usedPercent === null && limit !== null) {
+    usedPercent = limit > 0 ? ((used ?? 0) / limit) * 100 : 100;
+  }
+  const resetsAt = asNumber(raw.resets_at);
+  return {
+    // Older versions leave the unit out for credits.
+    unit: raw.unit === "usd" ? "$" : "credits",
+    used,
+    limit,
+    usedPercent,
+    resetsAt: resetsAt > 0 ? resetsAt * 1000 : null,
+  };
+}
+
 function readLimits(value: unknown, observedAt: number): CodexLimitsReading | null {
   const raw = asObject(value);
   // Older logs have no limit_id. Other ids are limits of single models or features.
@@ -64,15 +119,13 @@ function readLimits(value: unknown, observedAt: number): CodexLimitsReading | nu
   const windows = [...readWindow(raw.primary, 300), ...readWindow(raw.secondary, 10_080)].sort(
     (a, b) => a.minutes - b.minutes,
   );
-  const credits = asObject(raw.credits);
+  const credits = readCredits(raw.credits);
+  const monthly = readMonthly(raw.individual_limit);
   const plan = asString(raw.plan_type);
-  const parts = [plan ? `${plan} plan` : null];
-  if (credits?.unlimited === true) parts.push("unlimited credits");
-  else if (credits?.has_credits === true && asString(credits.balance)) {
-    parts.push(`${asString(credits.balance)} credits left`);
-  }
-  const detail = parts.filter(Boolean).join(" · ") || null;
-  return windows.length > 0 || detail ? { observedAt, windows, detail } : null;
+  const detail = plan ? `${plan} plan` : null;
+  return windows.length > 0 || detail || credits || monthly
+    ? { observedAt, windows, detail, credits, monthly }
+    : null;
 }
 
 const MARKERS = [
@@ -84,7 +137,7 @@ const MARKERS = [
 ].map((marker) => Buffer.from(marker));
 
 export function createCodexLog(): { state: CodexLogState; parse: LineParser } {
-  const state: CodexLogState = { requests: [], parentId: null, limits: null };
+  const state: CodexLogState = { requests: [], parentId: null, limits: null, context: null };
   let model = "unknown";
   let fast = false;
   let sawMeta = false;
@@ -121,7 +174,12 @@ export function createCodexLog(): { state: CodexLogState; parse: LineParser } {
     else map.set(tokenKey, [entry]);
   }
 
-  function add(used: Tokens, at: number, key: string, recordedModel?: string | null): number | null {
+  function add(
+    used: Tokens,
+    at: number,
+    key: string,
+    recordedModel?: string | null,
+  ): number | null {
     const cacheRead = Math.min(used.cacheRead, used.input);
     const cacheWrite = Math.min(used.cacheWrite, used.input - cacheRead);
     if (used.input + used.output === 0) return null;
@@ -144,6 +202,14 @@ export function createCodexLog(): { state: CodexLogState; parse: LineParser } {
     const info = asObject(payload.info);
     const total = tokensOf(info?.total_token_usage);
     const last = tokensOf(info?.last_token_usage);
+    // Right after a compaction only the total is set: the size of the shortened conversation.
+    const tokens =
+      asNumber(asObject(info?.last_token_usage)?.total_tokens) ||
+      (last ? last.input + last.output : 0);
+    if (tokens > 0) {
+      const window = asNumber(info?.model_context_window) || (state.context?.window ?? null);
+      state.context = { at, tokens, window, model };
+    }
     let used = last;
     if (total) {
       const delta: Tokens = {
@@ -226,19 +292,65 @@ export function createCodexLog(): { state: CodexLogState; parse: LineParser } {
 
 function windowLabel(minutes: number): string {
   if (minutes === 10_080) return "Weekly";
+  const days = minutes / 1440;
+  if (days > 27.5 && days < 31.5) return "Monthly";
   const hours = Math.max(1, Math.round(minutes / 60));
   return hours < 48 ? `${hours}-hour` : `${Math.round(hours / 24)}-day`;
 }
 
 /** A window whose reset time has passed is empty again. */
 export function currentWindows(reading: CodexLimitsReading, now: number): LimitWindow[] {
-  return reading.windows.map(({ minutes, usedPercent, resetsAt }) => {
-    const over = now >= (resetsAt ?? reading.observedAt + minutes * 60_000);
-    return {
-      label: windowLabel(minutes),
-      usedPercent: over ? 0 : usedPercent,
-      resetsAt: over ? null : resetsAt,
-      resetsText: over ? "has reset since" : null,
-    };
+  const current = (label: string, usedPercent: number, resetsAt: number | null, over: boolean) => ({
+    label,
+    usedPercent: over ? 0 : usedPercent,
+    resetsAt: over ? null : resetsAt,
+    resetsText: over ? "has reset since" : null,
   });
+  const windows = reading.windows.map(({ minutes, usedPercent, resetsAt }) => {
+    const over = now >= (resetsAt ?? reading.observedAt + minutes * 60_000);
+    return current(windowLabel(minutes), usedPercent, resetsAt, over);
+  });
+  const { monthly } = reading;
+  if (monthly && monthly.usedPercent !== null) {
+    windows.push(
+      current(monthlyLabel(monthly), monthly.usedPercent, monthly.resetsAt, isOver(monthly, now)),
+    );
+  }
+  return windows;
+}
+
+type Monthly = NonNullable<CodexLimitsReading["monthly"]>;
+
+const monthlyLabel = ({ unit }: Monthly) =>
+  unit === "$" ? "Monthly spend limit" : "Monthly credit limit";
+
+const isOver = ({ resetsAt }: Monthly, now: number) => resetsAt !== null && now >= resetsAt;
+
+export function currentBalances({ credits, monthly }: CodexLimitsReading, now: number): Balance[] {
+  const balances: Balance[] = [];
+  if (monthly && monthly.used !== null) {
+    const { unit, limit } = monthly;
+    const used = isOver(monthly, now) ? 0 : monthly.used;
+    balances.push({
+      label: monthlyLabel(monthly),
+      unit,
+      used,
+      limit,
+      remaining: limit === null ? null : Math.max(0, limit - used),
+      unlimited: limit === null,
+      source: "plan",
+    });
+  }
+  if (credits) {
+    balances.push({
+      label: "Credits",
+      unit: "credits",
+      used: null,
+      limit: null,
+      remaining: credits.balance,
+      unlimited: credits.unlimited,
+      source: "plan",
+    });
+  }
+  return balances;
 }
