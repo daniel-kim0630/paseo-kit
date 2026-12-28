@@ -16,6 +16,7 @@
 | [`media-studio`](plugins/media-studio) | Media studio | 审看 agent 产出的图片、视频和音频：对话内卡片、带胶片条和波形时间线的流式播放器、带时间码的批注回传给 agent、大文件上传下载、支持 SSH 远程主机上的文件。 |
 | [`usage-clock-legacy`](plugins/usage-clock-legacy) | Usage & cache clock | 用于仍是 Paseo 0.5 至 0.7 插件加载器的 app，从 ZIP 安装：Claude Code 与 Codex 的费用、缓存命中率和订阅额度，以及 Claude 提示缓存失效倒计时。 |
 | [`elevated-dark`](plugins/elevated-dark) | Elevated dark themes | 用于同样的 0.5 至 0.7 插件加载器，从 ZIP 安装：三款高对比度深色主题，卡片层次分明、边框清晰、强调色鲜明。 |
+| [`finder-links-legacy`](plugins/finder-links-legacy) | File links | 用于同样的 0.5 至 0.7 插件加载器，从 ZIP 安装：点击回复中的文件链接，在文件资源管理器或 Finder 中显示；Alt+点击用默认应用打开。 |
 
 ### host-monitor
 
@@ -46,6 +47,13 @@
 - 用于插件加载器为 Paseo 0.5 至 0.7 的 app；0.8 及以上无法安装。
 - 在 **Settings > Appearance > Theme** 中选择 **Elevated Emerald**、**Elevated Azure** 或 **Elevated Contrast**。
 - 无 npm 依赖，安装方式同上，路径为 `plugins/elevated-dark`。[详细步骤（英文）](plugins/elevated-dark/README.md#install-windows-from-the-zip)。
+
+### finder-links-legacy
+
+- 用于插件加载器为 Paseo 0.5 至 0.7 的 app；0.8 及以上无法安装。
+- 点击回复中的本地文件或文件夹链接，在文件资源管理器或 Finder 中显示；Alt+点击用默认应用（如 Excel）打开。可能执行代码的类型只显示、不打开。
+- 网页链接和 `src/app.ts:42` 之类的源码位置保持原有行为。
+- 无 npm 依赖，安装方式同上，路径为 `plugins/finder-links-legacy`。[详细步骤（英文）](plugins/finder-links-legacy/README.md#install-windows-from-the-zip)。
 
 ### file-download
 
@@ -78,9 +86,9 @@
 
 ## 环境要求
 
-- Paseo **0.11.1** 及以上（daemon 和 app）；`media-studio` 需要 **0.15.3** 及以上；`file-download` 需要 **0.19.0** 及以上；`usage-clock-legacy` 和 `elevated-dark` 仅用于 **0.5 至 0.7** 的插件加载器。
+- Paseo **0.11.1** 及以上（daemon 和 app）；`media-studio` 需要 **0.15.3** 及以上；`file-download` 需要 **0.19.0** 及以上；`usage-clock-legacy`、`elevated-dark` 和 `finder-links-legacy` 仅用于 **0.5 至 0.7** 的插件加载器。
 - daemon 已开启插件：**Settings → Plugins → Enable plugins**，或在 daemon 的 `config.json` 中设置 `"pluginsEnabled": true` 后执行 `paseo reload`。
-- daemon 主机上有 Node.js 和 npm（用于安装依赖）。
+- daemon 主机上有 Node.js 和 npm（用于安装依赖；`usage-clock-legacy`、`elevated-dark` 和 `finder-links-legacy` 不需要）。
 
 ## 依赖
 
@@ -103,7 +111,7 @@
 | [`ccusage`](https://github.com/ccusage/ccusage) | 20.1.4 | MIT | `ccusage-stats` |
 | `@ccusage/ccusage-<platform>-<arch>` | 20.1.4 | MIT | `ccusage-stats`（原生二进制，`ccusage` 的可选依赖） |
 
-`host-monitor`、`file-download` 和 `media-studio` 没有运行时 npm 依赖。
+`host-monitor`、`file-download`、`media-studio`、`usage-clock-legacy`、`elevated-dark` 和 `finder-links-legacy` 没有运行时 npm 依赖。
 
 **运行时由 Paseo 提供**（列在 `devDependencies` 中，本地安装仅用于类型检查）
 

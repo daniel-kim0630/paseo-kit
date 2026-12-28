@@ -1,0 +1,29 @@
+{
+  "name": "finder-links-legacy",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Shows local file links in File Explorer or Finder for Paseo 0.5 to 0.7",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daniel-kim0630/paseo-kit.git",
+    "directory": "plugins/finder-links-legacy"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test test/*.test.ts",
+    "verify:host": "node test/real-host.mjs"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.29.8",
+    "@getpaseo/client": "0.7.0",
+    "@getpaseo/plugin": "0.7.0",
+    "@getpaseo/protocol": "0.7.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "~19.2.0",
+    "esbuild": "^0.25.12",
+    "react": "19.1.0",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}

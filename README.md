@@ -18,6 +18,7 @@ complete, self-contained Paseo plugin project.
 | [`media-studio`](plugins/media-studio) | Media studio | Review the images, video and audio agents make: chat cards, a streaming player with a filmstrip and waveform timeline, timecoded notes to the agent, large uploads and downloads, files on SSH hosts. |
 | [`usage-clock-legacy`](plugins/usage-clock-legacy) | Usage & cache clock | For apps with the Paseo 0.5 to 0.7 plugin loader, installed from the ZIP: cost, cache hit rate and plan limits for Claude Code and Codex, and a live countdown until Claude's prompt cache goes cold. |
 | [`elevated-dark`](plugins/elevated-dark) | Elevated dark themes | For the same 0.5 to 0.7 loader, installed from the ZIP: three high-contrast dark themes with raised cards, visible outlines and a vivid accent. |
+| [`finder-links-legacy`](plugins/finder-links-legacy) | File links | For the same 0.5 to 0.7 loader, installed from the ZIP: click a file link in a reply to see it in File Explorer or Finder, Alt+click to open it in its default app. |
 
 ### host-monitor
 
@@ -55,6 +56,13 @@ complete, self-contained Paseo plugin project.
 - For apps with the plugin loader of Paseo 0.5 to 0.7. Paseo 0.8 and later refuse it.
 - **Elevated Emerald**, **Elevated Azure** and **Elevated Contrast** in **Settings > Appearance > Theme**.
 - No npm dependencies: [download the ZIP and press **Install directory**](plugins/elevated-dark/README.md#install-windows-from-the-zip).
+
+### finder-links-legacy
+
+- For apps with the plugin loader of Paseo 0.5 to 0.7. Paseo 0.8 and later refuse it.
+- Click a local file or folder link in a reply to show it in File Explorer or Finder; Alt+click opens it in its default app, such as Excel. Types that could run code are only shown.
+- Web links and source positions such as `src/app.ts:42` work as before.
+- No npm dependencies: [download the ZIP and press **Install directory**](plugins/finder-links-legacy/README.md#install-windows-from-the-zip).
 
 ### file-download
 
@@ -94,7 +102,7 @@ Since [Paseo 0.18.2](https://paseo.sh/changelog#release-0.18.2), chat file links
 - Needs ffmpeg on the daemon host and Paseo 0.15.3 or later. Playback and uploads need the desktop
   app or a browser.
 
-See each plugin's `OVERVIEW.md` (`README.md` for `usage-clock-legacy` and `elevated-dark`) for details and limits.
+See each plugin's `OVERVIEW.md` (`README.md` for `usage-clock-legacy`, `elevated-dark` and `finder-links-legacy`) for details and limits.
 
 ## Migrating older installations
 
@@ -105,10 +113,10 @@ See each plugin's `OVERVIEW.md` (`README.md` for `usage-clock-legacy` and `eleva
 
 ## Requirements
 
-- Paseo **0.11.1** or later (daemon and app); **0.15.3** or later for `media-studio` and **0.19.0** or later for `file-download`. `usage-clock-legacy` and `elevated-dark` are for the **0.5 to 0.7** plugin loader only.
+- Paseo **0.11.1** or later (daemon and app); **0.15.3** or later for `media-studio` and **0.19.0** or later for `file-download`. `usage-clock-legacy`, `elevated-dark` and `finder-links-legacy` are for the **0.5 to 0.7** plugin loader only.
 - Plugins enabled on the daemon: **Settings → Plugins → Enable plugins**, or `"pluginsEnabled": true`
   in the daemon's `config.json` followed by `paseo reload`.
-- Node.js with npm on the daemon host (for installing dependencies; not needed for `usage-clock-legacy` and `elevated-dark`).
+- Node.js with npm on the daemon host (for installing dependencies; not needed for `usage-clock-legacy`, `elevated-dark` and `finder-links-legacy`).
 
 ## Dependencies
 
@@ -132,13 +140,13 @@ paseo-kit does not vendor any third-party code. Dependencies are declared per pl
 | [`ccusage`](https://github.com/ccusage/ccusage) | 20.1.4 | MIT | `ccusage-stats` |
 | `@ccusage/ccusage-<platform>-<arch>` | 20.1.4 | MIT | `ccusage-stats` (native binary, optional dependency of `ccusage`) |
 
-`host-monitor`, `file-download`, `media-studio`, `usage-clock-legacy` and `elevated-dark` have no runtime npm dependencies.
+`host-monitor`, `file-download`, `media-studio`, `usage-clock-legacy`, `elevated-dark` and `finder-links-legacy` have no runtime npm dependencies.
 
 **Provided by Paseo at runtime** (`devDependencies`, installed locally only for typechecking)
 
 | Package | Version | License |
 | --- | --- | --- |
-| [`@getpaseo/plugin`](https://github.com/getpaseo/paseo) | 0.11.1 (`media-studio` 0.15.3, `file-download` 0.19.0, `usage-clock-legacy` and `elevated-dark` 0.7.0) | Apache-2.0 (Paseo) |
+| [`@getpaseo/plugin`](https://github.com/getpaseo/paseo) | 0.11.1 (`media-studio` 0.15.3, `file-download` 0.19.0, `usage-clock-legacy`, `elevated-dark` and `finder-links-legacy` 0.7.0) | Apache-2.0 (Paseo) |
 | `react` | 19.1.0 | MIT |
 | `react-native` | 0.81.5 | MIT |
 | `@tanstack/react-query` | ^5.90.11 | MIT |
@@ -184,7 +192,7 @@ Update later with `paseo plugin update <id>`.
 
 ### From a ZIP, without git or the `paseo` command
 
-Only `usage-clock-legacy` and `elevated-dark` work this way, on the 0.5 to 0.7 plugin loader: choose **Code > Download ZIP** on GitHub, extract it to a folder that can stay, and give the full path of its `plugins/usage-clock-legacy` or `plugins/elevated-dark` folder to **Settings > Plugins > Install directory**. Step by step for Windows: [`usage-clock-legacy`](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip) · [`elevated-dark`](plugins/elevated-dark/README.md#install-windows-from-the-zip).
+Only `usage-clock-legacy`, `elevated-dark` and `finder-links-legacy` work this way, on the 0.5 to 0.7 plugin loader: choose **Code > Download ZIP** on GitHub, extract it to a folder that can stay, and give the full path of its `plugins/usage-clock-legacy`, `plugins/elevated-dark` or `plugins/finder-links-legacy` folder to **Settings > Plugins > Install directory**. Step by step for Windows: [`usage-clock-legacy`](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip) · [`elevated-dark`](plugins/elevated-dark/README.md#install-windows-from-the-zip) · [`finder-links-legacy`](plugins/finder-links-legacy/README.md#install-windows-from-the-zip).
 
 ### From a local clone
 
@@ -242,7 +250,7 @@ paseo-kit/
       client/  server/  shared/
 ```
 
-`usage-clock-legacy` and `elevated-dark` follow the older layout their loader needs: one `index.ts` entry and a manifest with only an `id`.
+`usage-clock-legacy`, `elevated-dark` and `finder-links-legacy` follow the older layout their loader needs: one `index.ts` entry and a manifest with only an `id`.
 
 This repository intentionally does **not** use npm workspaces. Each plugin installs its own
 dependencies in `plugins/<id>/node_modules`. `ccusage-stats` looks for the native ccusage binary in
