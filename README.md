@@ -16,6 +16,7 @@ complete, self-contained Paseo plugin project.
 | [`ccusage-stats`](plugins/ccusage-stats) | Token usage | Token usage and estimated cost of your coding agents via [ccusage](https://github.com/ccusage/ccusage): today's total, day/week/month breakdown by agent, a per-session composer pill with cache hit rate, fallback list pricing for Claude 5.6 / GPT-6.2 & 6.3 models, Codex plan limits, and optional Claude plan limits. |
 | [`file-download`](plugins/file-download) | Download file | Cmd+S or Ctrl+S downloads the file you are previewing, including files outside the workspace such as `/tmp`. |
 | [`media-studio`](plugins/media-studio) | Media studio | Review the images, video and audio agents make: chat cards, a streaming player with a filmstrip and waveform timeline, timecoded notes to the agent, large uploads and downloads, files on SSH hosts. |
+| [`usage-clock-legacy`](plugins/usage-clock-legacy) | Usage & cache clock | For apps with the Paseo 0.5 to 0.7 plugin loader, installed from the ZIP: cost, cache hit rate and plan limits for Claude Code and Codex, and a live countdown until Claude's prompt cache goes cold. |
 
 ### host-monitor
 
@@ -40,6 +41,13 @@ complete, self-contained Paseo plugin project.
   `/usage` on its host (at most every 5 minutes, only while Paseo is open; an interactive session
   through `script` for `claude setup-token` tokens on Linux/macOS). Claude Code fetches the numbers with its own
   sign-in; the plugin never reads a Claude token and makes no network requests itself.
+
+### usage-clock-legacy
+
+- For apps that still have the plugin loader of Paseo 0.5 to 0.7, whatever version number they show. On 0.11.1 or later use `ccusage-stats`.
+- Counts down until each Claude Code session's prompt cache (5 minutes or 1 hour) goes cold, and says when it expired, was compacted or belongs to another model.
+- Cost, tokens and cache hit rate per day, month, model and session for Claude Code and Codex, and the plan limits of both.
+- No npm dependencies: [download the ZIP and press **Install directory**](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip).
 
 ### file-download
 
@@ -79,7 +87,7 @@ Since [Paseo 0.18.2](https://paseo.sh/changelog#release-0.18.2), chat file links
 - Needs ffmpeg on the daemon host and Paseo 0.15.3 or later. Playback and uploads need the desktop
   app or a browser.
 
-See each plugin's `OVERVIEW.md` for details and limits.
+See each plugin's `OVERVIEW.md` (`README.md` for `usage-clock-legacy`) for details and limits.
 
 ## Migrating older installations
 
@@ -90,10 +98,10 @@ See each plugin's `OVERVIEW.md` for details and limits.
 
 ## Requirements
 
-- Paseo **0.11.1** or later (daemon and app); **0.15.3** or later for `media-studio` and **0.19.0** or later for `file-download`.
+- Paseo **0.11.1** or later (daemon and app); **0.15.3** or later for `media-studio` and **0.19.0** or later for `file-download`. `usage-clock-legacy` is for the **0.5 to 0.7** plugin loader only.
 - Plugins enabled on the daemon: **Settings → Plugins → Enable plugins**, or `"pluginsEnabled": true`
   in the daemon's `config.json` followed by `paseo reload`.
-- Node.js with npm on the daemon host (for installing dependencies).
+- Node.js with npm on the daemon host (for installing dependencies; not needed for `usage-clock-legacy`).
 
 ## Dependencies
 
@@ -117,13 +125,13 @@ paseo-kit does not vendor any third-party code. Dependencies are declared per pl
 | [`ccusage`](https://github.com/ccusage/ccusage) | 20.1.4 | MIT | `ccusage-stats` |
 | `@ccusage/ccusage-<platform>-<arch>` | 20.1.4 | MIT | `ccusage-stats` (native binary, optional dependency of `ccusage`) |
 
-`host-monitor`, `file-download` and `media-studio` have no runtime npm dependencies.
+`host-monitor`, `file-download`, `media-studio` and `usage-clock-legacy` have no runtime npm dependencies.
 
 **Provided by Paseo at runtime** (`devDependencies`, installed locally only for typechecking)
 
 | Package | Version | License |
 | --- | --- | --- |
-| [`@getpaseo/plugin`](https://github.com/getpaseo/paseo) | 0.11.1 (`media-studio` 0.15.3, `file-download` 0.19.0) | Apache-2.0 (Paseo) |
+| [`@getpaseo/plugin`](https://github.com/getpaseo/paseo) | 0.11.1 (`media-studio` 0.15.3, `file-download` 0.19.0, `usage-clock-legacy` 0.7.0) | Apache-2.0 (Paseo) |
 | `react` | 19.1.0 | MIT |
 | `react-native` | 0.81.5 | MIT |
 | `@tanstack/react-query` | ^5.90.11 | MIT |
@@ -136,6 +144,7 @@ paseo-kit does not vendor any third-party code. Dependencies are declared per pl
 | `typescript` | ^5.9.3 | Apache-2.0 |
 | `@types/node` | ^22.0.0 | MIT |
 | `@types/react` | ~19.2.0 | MIT |
+| `esbuild`, `@babel/parser`, `react-test-renderer` | see `package.json` | MIT |
 
 ## Install
 
@@ -165,6 +174,10 @@ paseo plugin install github:daniel-kim0630/paseo-kit:plugins/media-studio
 `ccusage-stats` declares `build: [["npm", "ci", "--omit=dev"]]`, so Paseo installs the bundled
 ccusage binary from the committed lockfile. The other plugins only use host-provided libraries.
 Update later with `paseo plugin update <id>`.
+
+### From a ZIP, without git or the `paseo` command
+
+Only `usage-clock-legacy` works this way, on the 0.5 to 0.7 plugin loader: choose **Code > Download ZIP** on GitHub, extract it to a folder that can stay, and give the full path of its `plugins/usage-clock-legacy` folder to **Settings > Plugins > Install directory**. [Step by step for Windows](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip).
 
 ### From a local clone
 
@@ -221,6 +234,8 @@ paseo-kit/
       index.server.ts     daemon entry
       client/  server/  shared/
 ```
+
+`usage-clock-legacy` follows the older layout its loader needs: one `index.ts` entry and a manifest with only an `id`.
 
 This repository intentionally does **not** use npm workspaces. Each plugin installs its own
 dependencies in `plugins/<id>/node_modules`. `ccusage-stats` looks for the native ccusage binary in

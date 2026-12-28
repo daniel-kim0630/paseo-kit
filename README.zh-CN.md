@@ -14,6 +14,7 @@
 | [`ccusage-stats`](plugins/ccusage-stats) | Token usage | 基于 [ccusage](https://github.com/ccusage/ccusage) 统计编码 agent 的 token 消耗与估算费用：今日总量、按日/周/月分 agent 分析、带缓存命中率的当前 session pill、Claude 5.6 / GPT-6.2 & 6.3 兜底标价、Codex 订阅额度，以及可选的 Claude 订阅额度。 |
 | [`file-download`](plugins/file-download) | Download file | 用 Cmd+S 或 Ctrl+S 下载当前预览的文件，包括 `/tmp` 等工作区外的文件。 |
 | [`media-studio`](plugins/media-studio) | Media studio | 审看 agent 产出的图片、视频和音频：对话内卡片、带胶片条和波形时间线的流式播放器、带时间码的批注回传给 agent、大文件上传下载、支持 SSH 远程主机上的文件。 |
+| [`usage-clock-legacy`](plugins/usage-clock-legacy) | Usage & cache clock | 用于仍是 Paseo 0.5 至 0.7 插件加载器的 app，从 ZIP 安装：Claude Code 与 Codex 的费用、缓存命中率和订阅额度，以及 Claude 提示缓存失效倒计时。 |
 
 ### host-monitor
 
@@ -31,6 +32,13 @@
 - 统计 ccusage 支持的所有 agent（Claude Code、Codex、Gemini CLI、OpenCode、Amp 等）。费用为按 API 标价离线估算，并在 ccusage 返回 $0 时为 `claude-opus-5-6`、`claude-sonnet-5-6`、`gpt-6.3-astra`、`gpt-6.2-sol` 自动补充标准 API 标价，不向外发送任何数据。
 - Codex 订阅额度（默认开启）：直接读取本地 Codex 会话日志（`CODEX_HOME/sessions`，无子进程、无网络请求），在侧边栏、弹出层和 Details 页显示已用/剩余比例与重置时间。
 - 可选、默认关闭：Claude 订阅额度（5 小时窗口和每周窗口），显示在侧边栏、弹出层和 Details 页。在插件设置里开启后，daemon 会在其主机上执行 Claude Code 自带的 `/usage`（最多每 5 分钟一次，且只在有 Paseo 界面打开时；使用 `claude setup-token` 的 token 时，在 Linux/macOS 上会通过系统 `script` 命令开一个交互式 Claude Code 会话读取 `/usage`）。数据由 Claude Code 用它自己的登录去获取，插件不读取 Claude token，自身也不发任何网络请求。
+
+### usage-clock-legacy
+
+- 用于插件加载器仍为 Paseo 0.5 至 0.7 的 app（不论界面显示的版本号）。0.11.1 及以上请用 `ccusage-stats`。
+- 对每个 Claude Code session 的提示缓存（5 分钟或 1 小时）倒计时，并提示缓存已过期、会话已压缩或缓存属于另一个模型。
+- Claude Code 与 Codex 按日、月、模型和 session 统计费用、token 与缓存命中率，并显示两者的订阅额度。
+- 无 npm 依赖，不需要 git 或 `paseo` 命令：在 GitHub 上选择 **Code > Download ZIP**，解压到固定的文件夹，把其中 `plugins/usage-clock-legacy` 的完整路径填入 **Settings > Plugins > Install directory**。[详细步骤（英文）](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip)。
 
 ### file-download
 
@@ -63,7 +71,7 @@
 
 ## 环境要求
 
-- Paseo **0.11.1** 及以上（daemon 和 app）；`media-studio` 需要 **0.15.3** 及以上；`file-download` 需要 **0.19.0** 及以上。
+- Paseo **0.11.1** 及以上（daemon 和 app）；`media-studio` 需要 **0.15.3** 及以上；`file-download` 需要 **0.19.0** 及以上；`usage-clock-legacy` 仅用于 **0.5 至 0.7** 的插件加载器。
 - daemon 已开启插件：**Settings → Plugins → Enable plugins**，或在 daemon 的 `config.json` 中设置 `"pluginsEnabled": true` 后执行 `paseo reload`。
 - daemon 主机上有 Node.js 和 npm（用于安装依赖）。
 

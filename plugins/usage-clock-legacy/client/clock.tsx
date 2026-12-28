@@ -1,0 +1,62 @@
+import { View } from "react-native";
+import type { CacheClock } from "../contracts.shared";
+import {
+  clockExplanation,
+  clockLabel,
+  formatCost,
+  formatPercent,
+  formatTokens,
+  liveState,
+} from "./format";
+import { Label, Meter, type Palette } from "./ui";
+
+const HURRY_MS = 2 * 60_000;
+
+export function clockColor(palette: Palette, clock: CacheClock, now: number): string {
+  if (liveState(clock, now) !== "warm") return palette.muted;
+  // The last fifth of a 5-minute cache, the last two minutes of a 1-hour one.
+  const hurry = Math.min(HURRY_MS, clock.ttlMinutes * 60_000 * 0.2);
+  return clock.expiresAt - now <= hurry ? palette.warn : palette.good;
+}
+
+export function warmFraction(clock: CacheClock, now: number): number {
+  if (liveState(clock, now) !== "warm") return 0;
+  return (clock.expiresAt - now) / (clock.ttlMinutes * 60_000);
+}
+
+export function BigClock({
+  palette,
+  clock,
+  now,
+}: {
+  palette: Palette;
+  clock: CacheClock;
+  now: number;
+}) {
+  const warm = liveState(clock, now) === "warm";
+  const { warmCost, coldCost } = clock;
+  return (
+    <View style={{ gap: 8 }}>
+      <Label color={clockColor(palette, clock, now)} size={34} bold>
+        {clockLabel(clock, now)}
+      </Label>
+      <Meter
+        palette={palette}
+        fraction={warmFraction(clock, now)}
+        color={clockColor(palette, clock, now)}
+      />
+      <Label color={palette.text}>{clockExplanation(clock, now)}</Label>
+      {coldCost === null ? null : (
+        <Label color={palette.muted} size={12}>
+          {warm && warmCost !== null
+            ? `Next message's context: about ${formatCost(warmCost)} while warm, ${formatCost(coldCost)} once cold`
+            : `Next message's context: about ${formatCost(coldCost)}`}
+        </Label>
+      )}
+      <Label color={palette.muted} size={12}>
+        {clock.model} · {formatTokens(clock.contextTokens)} context ·{" "}
+        {formatPercent(clock.lastHitRate)} of the last prompt from cache
+      </Label>
+    </View>
+  );
+}

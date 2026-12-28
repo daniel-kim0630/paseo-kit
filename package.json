@@ -1,7 +1,7 @@
 {
   "name": "paseo-kit",
   "private": true,
-  "description": "A collection of Paseo plugins: host-monitor, ccusage-stats, file-download and media-studio.",
+  "description": "A collection of Paseo plugins: host-monitor, ccusage-stats, usage-clock-legacy, file-download and media-studio.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

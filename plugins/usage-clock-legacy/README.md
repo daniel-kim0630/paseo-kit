@@ -1,0 +1,117 @@
+# usage-clock-legacy
+
+Token cost, plan limits and a live Claude prompt cache clock for **Paseo apps that still have the 0.5 to 0.7 plugin loader**. It installs from a GitHub ZIP with the app's **Install directory** button: no git, npm or `paseo` command needed.
+
+On an official Paseo 0.11.1 or later, use [`ccusage-stats`](../ccusage-stats) instead.
+
+## Which plugin do I need?
+
+Some builds show a newer version number than their plugin loader has. Go by what the loader says when you install:
+
+| What you see | Use |
+| --- | --- |
+| `ccusage-stats` is refused with an error about unrecognized keys in `paseo-plugin.json`, or a missing `index.ts` | `usage-clock-legacy` |
+| `usage-clock-legacy` is refused because of its `index.ts` (Paseo 0.8 and later) | `ccusage-stats` |
+
+## Install (Windows, from the ZIP)
+
+1. On <https://github.com/daniel-kim0630/paseo-kit>, choose **Code > Download ZIP**.
+2. Right-click the ZIP, **Extract All**, and pick a folder that can stay where it is, such as `C:\Users\<you>\paseo-plugins`. Paseo runs the plugin from this folder, so do not use a temporary one.
+3. In File Explorer, open folders until you see `index.ts` and `paseo-plugin.json`. Windows usually adds a folder of the same name, so the path is often
+
+   ```text
+   C:\Users\<you>\paseo-plugins\paseo-kit-main\paseo-kit-main\plugins\usage-clock-legacy
+   ```
+
+   Click the address bar and copy the path, without quotes.
+4. In Paseo, open **Settings > Plugins** and turn on **Enable plugins**. Plugins are trusted code with access to your computer.
+5. Paste the path, leave the plugin ID as `usage-clock-legacy`, and press **Install directory**.
+6. **Usage & cache clock** appears in the sidebar. The first look reads your whole history and can take a minute; it shows its progress.
+
+The folder is on the computer the Paseo daemon runs on. On macOS and Linux the steps are the same with that system's paths.
+
+**Update:** download the ZIP again, replace the files in the same folder, and press **Reload** on the plugin in **Settings > Plugins**.
+
+**Moved the folder?** Press **Remove** on the plugin and install it from the new path.
+
+## What it shows
+
+**Usage & cache clock** (sidebar, or the Command Center):
+
+- Every open Claude Code and Codex session, with the Claude cache that goes cold next on top.
+- Claude and Codex plan limits: share left and reset time.
+- Cost, tokens and cache hit rate for today, 7 days, 30 days and this month; cost per day; a table by model. Press a day to see its models.
+
+**Session panel** (Command Center > **Open session usage & cache clock** on an agent): the cache countdown, what the next message's context costs while warm and once cold, and the session's cost, tokens and hit rate by model.
+
+**Composer pill** (loader 0.7 only; 0.5 and 0.6 have no pills): `52:10 · 92% · $1.24` is time until the cache goes cold, cache hit rate and session cost. Codex shows tokens in place of the clock. Press it for the session panel.
+
+### The cache clock
+
+Claude keeps a conversation's prompt cached for 5 minutes or 1 hour, counted from the start of the last request that used it. The clock reads which one applies from Claude Code's log.
+
+| Clock | Meaning |
+| --- | --- |
+| `52:10` | Warm. The next message reads the conversation from cache. Yellow when little time is left. |
+| `Cold` | Expired. The next message writes the whole conversation to the cache again. |
+| `Compacted` | The conversation was compacted; the next message starts a new, smaller cache. |
+| `New model` | Another model is selected than the one with the cache. Switching back in time finds it again. |
+
+The clock is an estimate from the log: Anthropic can drop a cache earlier, and changed tools or instructions also start a new one. Codex does not log how long its cache lives, so it has no clock.
+
+## Costs
+
+Costs are API list prices, checked on 2026-12-28, not what a subscription charges. Included are, among others, `claude-opus-5-6`, `claude-sonnet-5-6`, `gpt-6.3-astra` and `gpt-6.2-sol`, with 5-minute and 1-hour cache writes, long-prompt prices and fast mode. A model without a known price counts as $0 and is named on the screen; add its price below. No fast mode price was known for the two Claude 5.6 models, so they count at the standard price there.
+
+Only Claude Code and Codex are counted, on the daemon's computer. Use inside WSL is not seen by a daemon on Windows, and the other way round.
+
+## Plan limits
+
+- **Claude:** the plugin runs Claude Code's own `claude -p /usage` on the daemon's computer, only while a view is open and at most every 5 minutes. It uses no tokens. Claude Code must be signed in with a Claude plan; an API key, Bedrock, Vertex or a `claude setup-token` token has no limits to show.
+- **Codex:** read from Codex's logs, so they are as old as the last Codex reply. An API key has none.
+
+## Options
+
+These loaders have no plugin settings. Options go in an optional file, `C:\Users\<you>\.paseo\usage-clock.json` (or `usage-clock.json` in `PASEO_HOME`); changes apply without a reload:
+
+```json
+{
+  "claudeLimits": true,
+  "claudePath": "C:\\Users\\<you>\\AppData\\Roaming\\npm\\claude.cmd",
+  "minRefreshMinutes": 5,
+  "prices": {
+    "some-model": { "input": 3, "output": 15, "cacheRead": 0.3 }
+  }
+}
+```
+
+All fields are optional. `claudePath` is only needed when Claude Code is not found. Prices are dollars per million tokens; `cacheWrite` and `cacheWrite1h` default to 1.25 and 2 times `input`.
+
+Logs are read from `CLAUDE_CONFIG_DIR` or `~/.claude`, and `CODEX_HOME` or `~/.codex`.
+
+## Privacy
+
+The plugin reads the logs locally, makes no network requests and reads no sign-in tokens. Only `claude -p /usage` goes online, with Claude Code's own sign-in; `"claudeLimits": false` turns it off.
+
+## If something is wrong
+
+Press **Logs** on the plugin in **Settings > Plugins**.
+
+| Problem | Do this |
+| --- | --- |
+| "Install directory" cannot find the manifest | The path must end in the folder that holds `index.ts`; see step 3. |
+| "Claude Code was not found" | Run `where claude` in a Command Prompt and set `claudePath` to the `.exe` or `.cmd` it prints. |
+| No usage for a session | It appears after the first reply. Check `CLAUDE_CONFIG_DIR` and `CODEX_HOME` if you use them. |
+
+## Develop
+
+```bash
+npm install
+npm run typecheck
+npm test
+# Installs and calls the plugin in a real daemon with a temporary home:
+npm install --prefix /tmp/paseo-0.5.0 @getpaseo/server@0.5.0
+npm run verify:host -- /tmp/paseo-0.5.0
+```
+
+`index.ts` is compiled twice by the old loader, which cuts out `plugin.…()` statements by name; read the comment at its top before changing it. There must be no runtime npm dependencies, because a ZIP has no `node_modules`.

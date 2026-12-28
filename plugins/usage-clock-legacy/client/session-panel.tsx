@@ -1,0 +1,50 @@
+import type { PluginAgentPanelProps } from "@getpaseo/plugin";
+import { ScrollView, View } from "react-native";
+import { totalTokens } from "../contracts.shared";
+import { BigClock } from "./clock";
+import { useNow, useStatuses } from "./data";
+import { LimitsCard } from "./limits";
+import { Card, Label, ModelTable, paletteOf, Tile } from "./ui";
+
+export function SessionPanel({ theme, agentId }: PluginAgentPanelProps) {
+  const palette = paletteOf(theme);
+  const { data, error } = useStatuses(agentId);
+  const now = useNow(data?.offset);
+  const status = data?.byAgent.get(agentId);
+  return (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
+      contentContainerStyle={{ padding: 14, gap: 12 }}
+    >
+      {error ? <Label color={palette.bad}>{error.message}</Label> : null}
+      {!data && !error ? <Label color={palette.muted}>Reading the session…</Label> : null}
+      {data && !status?.source ? (
+        <Label color={palette.muted}>
+          No Claude Code or Codex log for this agent yet. It appears after the first reply.
+        </Label>
+      ) : null}
+      {status?.source === "claude" ? (
+        <Card palette={palette} title="Prompt cache">
+          {status.clock ? (
+            <BigClock palette={palette} clock={status.clock} now={now} />
+          ) : (
+            <Label color={palette.muted}>Nothing cached yet.</Label>
+          )}
+        </Card>
+      ) : null}
+      {status?.usage && totalTokens(status.usage) > 0 ? (
+        <>
+          <View style={{ flexDirection: "row" }}>
+            <Tile palette={palette} title="This session" usage={status.usage} />
+          </View>
+          <Card palette={palette} title="Models">
+            <ModelTable palette={palette} models={status.models} />
+          </Card>
+        </>
+      ) : null}
+      {status?.source ? (
+        <LimitsCard palette={palette} now={now} only={status.source} />
+      ) : null}
+    </ScrollView>
+  );
+}
