@@ -15,6 +15,7 @@
 | [`file-download`](plugins/file-download) | Download file | 用 Cmd+S 或 Ctrl+S 下载当前预览的文件，包括 `/tmp` 等工作区外的文件。 |
 | [`media-studio`](plugins/media-studio) | Media studio | 审看 agent 产出的图片、视频和音频：对话内卡片、带胶片条和波形时间线的流式播放器、带时间码的批注回传给 agent、大文件上传下载、支持 SSH 远程主机上的文件。 |
 | [`usage-clock-legacy`](plugins/usage-clock-legacy) | Usage & cache clock | 用于仍是 Paseo 0.5 至 0.7 插件加载器的 app，从 ZIP 安装：Claude Code 与 Codex 的费用、缓存命中率和订阅额度，以及 Claude 提示缓存失效倒计时。 |
+| [`elevated-dark`](plugins/elevated-dark) | Elevated dark themes | 用于同样的 0.5 至 0.7 插件加载器，从 ZIP 安装：三款高对比度深色主题，卡片层次分明、边框清晰、强调色鲜明。 |
 
 ### host-monitor
 
@@ -39,6 +40,12 @@
 - 对每个 Claude Code session 的提示缓存（5 分钟或 1 小时）倒计时，并提示缓存已过期、会话已压缩或缓存属于另一个模型。
 - Claude Code 与 Codex 按日、月、模型和 session 统计费用、token 与缓存命中率，并显示两者的订阅额度。
 - 无 npm 依赖，不需要 git 或 `paseo` 命令：在 GitHub 上选择 **Code > Download ZIP**，解压到固定的文件夹，把其中 `plugins/usage-clock-legacy` 的完整路径填入 **Settings > Plugins > Install directory**。[详细步骤（英文）](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip)。
+
+### elevated-dark
+
+- 用于插件加载器为 Paseo 0.5 至 0.7 的 app；0.8 及以上无法安装。
+- 在 **Settings > Appearance > Theme** 中选择 **Elevated Emerald**、**Elevated Azure** 或 **Elevated Contrast**。
+- 无 npm 依赖，安装方式同上，路径为 `plugins/elevated-dark`。[详细步骤（英文）](plugins/elevated-dark/README.md#install-windows-from-the-zip)。
 
 ### file-download
 
@@ -71,7 +78,7 @@
 
 ## 环境要求
 
-- Paseo **0.11.1** 及以上（daemon 和 app）；`media-studio` 需要 **0.15.3** 及以上；`file-download` 需要 **0.19.0** 及以上；`usage-clock-legacy` 仅用于 **0.5 至 0.7** 的插件加载器。
+- Paseo **0.11.1** 及以上（daemon 和 app）；`media-studio` 需要 **0.15.3** 及以上；`file-download` 需要 **0.19.0** 及以上；`usage-clock-legacy` 和 `elevated-dark` 仅用于 **0.5 至 0.7** 的插件加载器。
 - daemon 已开启插件：**Settings → Plugins → Enable plugins**，或在 daemon 的 `config.json` 中设置 `"pluginsEnabled": true` 后执行 `paseo reload`。
 - daemon 主机上有 Node.js 和 npm（用于安装依赖）。
 
