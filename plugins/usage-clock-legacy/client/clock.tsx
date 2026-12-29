@@ -10,6 +10,7 @@ import {
   formatTokens,
   liveState,
 } from "./format";
+import { useNow } from "./ticker";
 import { Label, Meter, type Palette } from "./ui";
 
 const HURRY_MS = 2 * 60_000;
@@ -26,15 +27,17 @@ export function warmFraction(clock: CacheClock, now: number): number {
   return (clock.expiresAt - now) / (clock.ttlMinutes * 60_000);
 }
 
+/** Counts by itself, so the panel around it does not have to be drawn every second. */
 export function BigClock({
   palette,
   clock,
-  now,
+  offset,
 }: {
   palette: Palette;
   clock: CacheClock;
-  now: number;
+  offset: number;
 }) {
+  const now = useNow(offset);
   const warm = liveState(clock, now) === "warm";
   const { warmCost, coldCost } = clock;
   return (

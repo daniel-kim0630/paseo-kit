@@ -2,14 +2,14 @@ import type { PluginAgentPanelProps } from "@getpaseo/plugin";
 import { ScrollView, View } from "react-native";
 import { totalTokens } from "../contracts.shared";
 import { BigClock, ContextUsage } from "./clock";
-import { useNow, useStatuses } from "./data";
+import { useStatuses } from "./data";
 import { LimitsCard } from "./limits";
 import { Card, Label, ModelTable, paletteOf, Tile } from "./ui";
 
 export function SessionPanel({ theme, agentId }: PluginAgentPanelProps) {
   const palette = paletteOf(theme);
   const { data, error } = useStatuses(agentId);
-  const now = useNow(data?.offset);
+  const offset = data?.offset ?? 0;
   const status = data?.byAgent.get(agentId);
   return (
     <ScrollView
@@ -26,7 +26,7 @@ export function SessionPanel({ theme, agentId }: PluginAgentPanelProps) {
       {status?.source === "claude" ? (
         <Card palette={palette} title="Prompt cache">
           {status.clock ? (
-            <BigClock palette={palette} clock={status.clock} now={now} />
+            <BigClock palette={palette} clock={status.clock} offset={offset} />
           ) : (
             <Label color={palette.muted}>Nothing cached yet.</Label>
           )}
@@ -47,7 +47,7 @@ export function SessionPanel({ theme, agentId }: PluginAgentPanelProps) {
           </Card>
         </>
       ) : null}
-      {status?.source ? <LimitsCard palette={palette} now={now} only={status.source} /> : null}
+      {status?.source ? <LimitsCard palette={palette} offset={offset} only={status.source} /> : null}
     </ScrollView>
   );
 }

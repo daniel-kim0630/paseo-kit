@@ -54,6 +54,19 @@ The folder is on the computer the Paseo daemon runs on. On macOS and Linux the s
 
 The plan chip only has what is known: each period once, with the tightest number when a plan reports it twice, and no chip when there is nothing. The balance is rounded down.
 
+### How fresh the numbers are
+
+| What | Updated |
+| --- | --- |
+| Cache countdown | Every second, in the app alone |
+| Sessions that are running or on screen | Every 10 seconds, and 2 seconds after a turn starts or ends |
+| Other sessions | Every 5 minutes, and at once when you open them |
+| Monthly budget, Codex limits, cost totals | Every minute |
+| Claude limits | Every 5 minutes (`minRefreshMinutes`), while a Claude session is running or on screen |
+| Use outside Paseo, in a log untouched for a day | Within 10 minutes |
+
+In a minimized or fully covered window, chip and panel polling pauses and catches up when the window is back. The plugin opens only logs that grew. It lists the main log folders about once a minute (sooner while it looks for a new session), plus an active Claude session's `subagents` folder during its 10-second check, so antivirus software has little to scan.
+
 ### The cache clock
 
 Claude keeps a conversation's prompt cached for 5 minutes or 1 hour, counted from the start of the last request that used it. The clock reads which one applies from Claude Code's log.
@@ -79,14 +92,14 @@ Only Claude Code and Codex are counted, on the daemon's computer. Use inside WSL
 
 ## Plan limits
 
-- **Claude:** the plugin runs Claude Code's own `claude -p /usage` on the daemon's computer, only while a view is open and at most every 5 minutes. It uses no tokens. The composer chips count as an open view while a Claude session is open, and share the same 5 minutes. Claude Code must be signed in with a Claude plan; an API key, Bedrock, Vertex or a `claude setup-token` token has no limits to show.
+- **Claude:** the plugin runs Claude Code's own `claude -p /usage` on the daemon's computer, only while a view is open and at most every 5 minutes. It uses no tokens. The composer chips count as an open view while a Claude session is running or on screen, and share the same 5 minutes; when the app starts they ask once for any open Claude session. Claude Code must be signed in with a Claude plan; an API key, Bedrock, Vertex or a `claude setup-token` token has no limits to show.
 - **Codex:** read from Codex's logs, so they are as old as the last Codex reply. An API key has none.
 
 Monthly limits, spend limits and usage credits are read too: from `/usage` for Claude, and for Codex from its monthly window, the monthly limit a workspace sets per member, and its credits. The wording of Claude's spend lines was taken from its documentation, not from a company account; if yours are not recognized, use `monthlyBudget`.
 
 ### A monthly budget
 
-When the plan does not tell what is left, set `monthlyBudget` below. The plugin subtracts this calendar month's use in the logs on this computer, at API list prices (Codex credits at $0.04 each). It is an estimate: use on other computers and special company prices are not in it. The plan's own numbers always win, and nothing is shown twice. The budget also works with `"claudeLimits": false`.
+When the plan does not tell what is left, set `monthlyBudget` below. Every minute, the plugin subtracts this calendar month's use in the logs on this computer, at API list prices (Codex credits at $0.04 each). It is an estimate: use on other computers and special company prices are not in it. The plan's own numbers always win, and nothing is shown twice. The budget also works with `"claudeLimits": false`.
 
 ## Options
 

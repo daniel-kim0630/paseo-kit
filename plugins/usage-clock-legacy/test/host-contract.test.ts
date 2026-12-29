@@ -85,6 +85,8 @@ async function app(t: TestContext, release: Release) {
       title: "Fix the build",
       cwd: "C:\\work",
       model: "opus",
+      status: "idle",
+      updatedAt: "2026-12-28T10:00:00.000Z",
       persistence: { sessionId: "session", nativeHandle: "native" },
     },
   ];
@@ -98,7 +100,10 @@ async function app(t: TestContext, release: Release) {
     pills: new Map<string, { agentId: string; Component: React.FC<never>; onPress(): void }>(),
     opened: [] as unknown[],
     cleanups: [] as (() => void)[],
-    subscribers: new Set<() => void>(),
+    subscribers: new Set<(update: unknown) => void>(),
+  };
+  const update = (payload: unknown) => {
+    for (const notify of state.subscribers) notify(payload);
   };
   const paseo = {
     agents: {
@@ -109,7 +114,7 @@ async function app(t: TestContext, release: Release) {
           return agent ? { agent } : null;
         },
       }),
-      subscribe: (listener: () => void) => {
+      subscribe: (listener: (update: unknown) => void) => {
         state.subscribers.add(listener);
         return () => state.subscribers.delete(listener);
       },
@@ -196,7 +201,7 @@ async function app(t: TestContext, release: Release) {
     for (const stop of state.cleanups) stop();
     cleanup();
   });
-  return { state, registered };
+  return { state, registered, update };
 }
 
 const legacyColors = {
@@ -326,7 +331,7 @@ const settle = (ms = 20) => act(() => new Promise((resolve) => setTimeout(resolv
 const chipNames = (pills: Map<string, unknown>) => [...pills.keys()];
 
 test("0.7: every agent with usage has three chips until it is archived", async (t) => {
-  const { state } = await app(t, "0.7");
+  const { state, update } = await app(t, "0.7");
   await settle();
   assert.deepEqual(chipNames(state.pills), [
     "usage-cache-agent-1",
@@ -346,15 +351,14 @@ test("0.7: every agent with usage has three chips until it is archived", async (
   // Only the agent in use is asked about, and never with `refresh`.
   assert.deepEqual(state.limitsAsked, [{ only: "claude" }]);
 
-  // An update of the agent reads its status again, but not the limits.
+  // A turn that starts reads the status again, but not the limits.
   const asked = state.asked.length;
-  for (const notify of state.subscribers) notify();
+  update({ kind: "upsert", agent: { ...state.agents[0], status: "running" } });
   await settle(2100);
   assert.equal(state.asked.length, asked + 1);
   assert.equal(state.limitsAsked.length, 1);
 
-  state.agents = [];
-  for (const notify of state.subscribers) notify();
+  update({ kind: "upsert", agent: { ...state.agents[0], archivedAt: "2026-12-28T10:05:00Z" } });
   await settle(2100);
   assert.equal(state.pills.size, 0);
   for (const view of views) assert.equal(view.text(), "");
@@ -363,11 +367,11 @@ test("0.7: every agent with usage has three chips until it is archived", async (
 });
 
 test("0.7: two agents get their own chips, and stopping removes all of them", async (t) => {
-  const { state } = await app(t, "0.7");
+  const { state, update } = await app(t, "0.7");
   const [first] = state.agents;
   assert.ok(first);
-  state.agents = [first, { ...first, id: "Agent_2" }];
-  for (const notify of state.subscribers) notify();
+  await settle();
+  update({ kind: "upsert", agent: { ...first, id: "Agent_2" } });
   await settle(2100);
   assert.equal(state.pills.size, 6);
   assert.equal(new Set([...state.pills.values()].map(({ agentId }) => agentId)).size, 2);
@@ -386,8 +390,7 @@ test("0.7: without limits the other chips stay, and the third comes when they ar
   state.limitsFail = false;
   const claude = { ...limits.claude, windows: [], balances: [], refreshing: true };
   state.limits = { ...limits, claude };
-  for (const notify of state.subscribers) notify();
-  await settle(2200);
+  await settle(10_200);
   assert.equal(state.limitsAsked.length, 2);
   assert.equal(state.pills.size, 2);
 
@@ -395,4 +398,62 @@ test("0.7: without limits the other chips stay, and the third comes when they ar
   await settle(5200);
   assert.equal(state.limitsAsked.length, 3);
   assert.deepEqual(chipNames(state.pills).at(-1), "usage-limits-agent-1");
+});
+
+test("0.7: a chip is only drawn again when its text changes", async (t) => {
+  const { state } = await app(t, "0.7");
+  await settle();
+  const drawn: Record<string, number> = {};
+  for (const [id, { Component }] of state.pills) {
+    const Counted = (props: object) =>
+      React.createElement(
+        React.Profiler,
+        { id, onRender: () => (drawn[id] = (drawn[id] ?? 0) + 1) },
+        React.createElement(Component as React.FC<object>, props),
+      );
+    await render(t, Counted as React.FC<never>, { agentId: "Agent_1", workspaceId: "w1" });
+  }
+  const before = { ...drawn };
+  await settle(2500);
+  const more = (chip: string) =>
+    (drawn[`usage-${chip}-agent-1`] ?? 0) - (before[`usage-${chip}-agent-1`] ?? 0);
+  assert.ok(more("cache") >= 2);
+  assert.equal(more("session"), 0);
+  assert.equal(more("limits"), 0);
+
+  // Nor does the countdown go on in a hidden window.
+  await act(async () => ReactQuery.focusManager.setFocused(false));
+  t.after(() => ReactQuery.focusManager.setFocused(undefined));
+  const hidden = more("cache");
+  await settle(1500);
+  assert.equal(more("cache"), hidden);
+  await act(async () => ReactQuery.focusManager.setFocused(true));
+  assert.equal(more("cache"), hidden + 1);
+});
+
+test("the usage screen asks for what is due only, and nothing when it is hidden", async (t) => {
+  // Without a `window`, React Query takes Node for a server and never polls.
+  ReactQuery.environmentManager.setIsServer(() => false);
+  t.after(() => ReactQuery.environmentManager.setIsServer(() => true));
+  const { registered, state, update } = await app(t, "0.5");
+  const surface = registered.surfaces.get("usage");
+  assert.ok(surface);
+  const screen = await render(t, surface);
+  await settle(2500);
+  assert.equal(state.asked.length, 1);
+  assert.equal(state.limitsAsked.length, 1);
+  await settle(8000);
+  assert.equal(state.asked.length, 2);
+  assert.equal(state.limitsAsked.length, 1);
+
+  await act(async () => ReactQuery.focusManager.setFocused(false));
+  t.after(() => ReactQuery.focusManager.setFocused(undefined));
+  state.agents = [{ ...state.agents[0]!, title: "Renamed", status: "running" }];
+  update({ kind: "upsert", agent: state.agents[0] });
+  await settle(2500);
+  assert.equal(state.asked.length, 2);
+  await act(async () => ReactQuery.focusManager.setFocused(true));
+  await settle();
+  assert.equal(state.asked.length, 3);
+  assert.match(screen.text(), /Renamed/);
 });

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { appendFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { promises as fs } from "node:fs";
+import { appendFile, mkdir, rm, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { promisify } from "node:util";
@@ -238,7 +239,7 @@ test("adds up each agent's spend of this calendar month, once the logs are read"
   assert.deepEqual(claude?.unpriced, ["claude-unheard-of"]);
   assert.ok(Math.abs(((await ledger.monthSpend("codex"))?.usd ?? 0) - 0.25) < 1e-9);
 
-  // Polls within half a minute share one count.
+  // Polls within a minute share one count.
   await appendFile(file, jsonl([reply({ id: "more", input: 0, output: 50_000 })]));
   assert.equal((await ledger.monthSpend("claude"))?.usd, claude?.usd);
   assert.equal(claude?.skippedFiles, 0);
@@ -265,4 +266,195 @@ test("sessions of both agents come with their context window", async (t) => {
   ]);
   assert.equal(claude?.context?.tokens, 84_000);
   assert.deepEqual(codex?.context, { tokens: 1010, window: 828_400, model: "gpt-6.3-astra" });
+});
+
+/** The files looked at and the folders listed since the last call. */
+function watchDisk(t: TestContext) {
+  const stat = t.mock.method(fs, "stat");
+  const readdir = t.mock.method(fs, "readdir");
+  return () => {
+    const names = (calls: { arguments: unknown[] }[]) =>
+      calls.map((call) => path.basename(String(call.arguments[0]))).sort();
+    const seen = { files: names(stat.mock.calls), folders: names(readdir.mock.calls) };
+    stat.mock.resetCalls();
+    readdir.mock.resetCalls();
+    return seen;
+  };
+}
+
+const DAY = 24 * 60 * MINUTE;
+const age = (file: string, ms: number) =>
+  utimes(file, new Date(T0 + MINUTE - ms), new Date(T0 + MINUTE - ms));
+
+test("old logs are looked at every ten minutes, and one that grows every time", async (t) => {
+  const { ledger, claudeLog, advance } = await setUp(t);
+  await age(await writeLog(claudeLog("new.jsonl"), [reply({ id: "a", output: 1 })]), MINUTE);
+  const old = await writeLog(claudeLog("old.jsonl"), [reply({ id: "b", output: 2 })]);
+  await age(old, 3 * DAY);
+  const seen = watchDisk(t);
+  assert.deepEqual(await outputs(ledger), { "claude-opus-5-6": 3 });
+  seen();
+
+  advance(MINUTE);
+  await ledger.report();
+  assert.deepEqual(seen().files, ["new.jsonl"]);
+
+  // As on Windows, where the time of an open log can stand still.
+  await appendFile(old, jsonl([reply({ id: "c", output: 4 })]));
+  await age(old, 3 * DAY);
+  advance(10 * MINUTE);
+  assert.deepEqual(await outputs(ledger), { "claude-opus-5-6": 7 });
+  seen();
+  advance(MINUTE);
+  await ledger.report();
+  assert.deepEqual(seen().files, ["new.jsonl", "old.jsonl"]);
+});
+
+test("a session polled every ten seconds lists the folders once a minute", async (t) => {
+  const { ledger, claudeLog, advance } = await setUp(t);
+  const file = await writeLog(claudeLog("s1.jsonl"), [reply({ output: 1 })]);
+  const subagents = path.join(claudeLog("s1"), "subagents");
+  const finished = await writeLog(path.join(subagents, "agent-x.jsonl"), [
+    reply({ id: "sub", output: 10, row: { isSidechain: true } }),
+  ]);
+  await age(finished, 60 * MINUTE);
+  await writeLog(claudeLog("other.jsonl"), [reply({ id: "other" })]);
+  const ask = async () =>
+    (await ledger.agents([{ agentId: "a", sessionId: "s1", model: null }]))[0]?.usage?.output;
+  const seen = watchDisk(t);
+  assert.equal(await ask(), 11);
+  assert.ok(seen().folders.includes("claude"));
+
+  for (let round = 0; round < 5; round += 1) {
+    advance(10_000);
+    assert.equal(await ask(), 11);
+    // Neither the other session nor the finished subagent, and no listing of everything.
+    assert.deepEqual(seen(), { files: ["s1.jsonl"], folders: ["subagents"] });
+  }
+  // A new reply and a new subagent do not wait for the listing.
+  await appendFile(file, jsonl([reply({ id: "next", output: 100 })]));
+  await writeLog(path.join(subagents, "agent-y.jsonl"), [
+    reply({ id: "sub2", output: 1000, row: { isSidechain: true } }),
+  ]);
+  assert.equal(await ask(), 1111);
+  advance(10_000);
+  seen();
+  await ask();
+  assert.ok(seen().folders.includes("claude"));
+});
+
+test("a new session is found by the next poll; one that never comes is not searched for forever", async (t) => {
+  const { ledger, claudeLog, advance } = await setUp(t);
+  const ask = async () =>
+    (await ledger.agents([{ agentId: "a", sessionId: "s1", model: null }]))[0]?.source;
+  assert.equal(await ask(), null);
+  await writeLog(claudeLog("s1.jsonl"), [reply()]);
+  advance(10_000);
+  assert.equal(await ask(), "claude");
+
+  const seen = watchDisk(t);
+  const strange = async () => {
+    await ledger.agents([{ agentId: "b", sessionId: "of-another-provider", model: null }]);
+    return seen().folders.filter((name) => name === "claude").length;
+  };
+  for (let round = 0; round < 12; round += 1) {
+    advance(10_000);
+    await strange();
+  }
+  let lists = 0;
+  for (let round = 0; round < 12; round += 1) {
+    advance(10_000);
+    lists += await strange();
+  }
+  assert.ok(lists <= 3, `${lists} listings in two minutes`);
+});
+
+test("Codex limits check recent logs only, once for views asking together", async (t) => {
+  const { ledger, codexLog, advance } = await setUp(t);
+  const used = codexTokens(1000, 0, 10);
+  const limits = (percent: number) => ({
+    primary: { used_percent: percent, window_minutes: 300, resets_at: T0 / 1000 + 3600 },
+  });
+  const old = await writeLog(codexLog(`${FORK_ID}.jsonl`), [
+    codexMeta(FORK_ID),
+    codexCount(used, used, limits(1), T0 - 3 * DAY),
+  ]);
+  await age(old, 3 * DAY);
+  const file = await writeLog(codexLog(`${CODEX_ID}.jsonl`), [
+    codexMeta(CODEX_ID),
+    codexCount(used, used, limits(20)),
+  ]);
+  const percent = async () => (await ledger.codexLimits())?.windows[0]?.usedPercent;
+  const seen = watchDisk(t);
+  assert.equal(await percent(), 20);
+  seen();
+  assert.equal(await percent(), 20);
+  assert.deepEqual(seen().files, []);
+  await appendFile(file, jsonl([codexCount(used, used, limits(30), T0 + 1000)]));
+  advance(10_000);
+  assert.equal(await percent(), 30);
+  assert.ok(!seen().files.includes(path.basename(old)));
+});
+
+test("unchanged totals are not added up again, but a new day or price is", async (t) => {
+  const { ledger, claudeLog, advance } = await setUp(t);
+  await writeLog(claudeLog("s1.jsonl"), [reply({ output: 1 })]);
+  const first = await ledger.report();
+  advance(MINUTE);
+  const second = await ledger.report();
+  assert.equal(second.daily, first.daily);
+  assert.equal(second.generatedAt, first.generatedAt + MINUTE);
+  advance(DAY);
+  assert.equal((await ledger.report()).daily.at(-2)?.usage.output, 1);
+
+  const home = await tempDir(t);
+  const before = process.env.PASEO_HOME;
+  process.env.PASEO_HOME = home;
+  t.after(() => {
+    if (before === undefined) delete process.env.PASEO_HOME;
+    else process.env.PASEO_HOME = before;
+  });
+  const spent = async () => (await ledger.monthSpend("claude"))?.usd ?? 0;
+  const listed = await spent();
+  const price = { input: 0, output: 1_000_000, cacheRead: 0 };
+  await writeFile(
+    path.join(home, "usage-clock.json"),
+    JSON.stringify({ prices: { "claude-opus-5-6": price } }),
+  );
+  assert.notEqual(await spent(), listed);
+  assert.equal(await spent(), 1);
+});
+
+test("monthSpend reuses a background scan that finished after a patience timeout", async (t) => {
+  const { ledger, claudeLog, advance } = await setUp(t);
+  const file = await writeLog(claudeLog("s1.jsonl"), [reply({ input: 0, output: 50_000 })]);
+  for (let index = 0; index < 50; index += 1) {
+    await writeLog(claudeLog(`extra${index}.jsonl`), [
+      reply({ id: `e${index}`, at: T0 - 40 * DAY }),
+    ]);
+  }
+  assert.ok(Math.abs(((await ledger.monthSpend("claude"))?.usd ?? 0) - 1) < 1e-9);
+
+  // Append more usage, advance past the 60s TTL, and time out immediately (patienceMs = 0).
+  await appendFile(file, jsonl([reply({ id: "more", input: 0, output: 50_000 })]));
+  advance(65_000);
+  // Times out while the background scan runs, returning the previous cached value.
+  assert.ok(Math.abs(((await ledger.monthSpend("claude", 0))?.usd ?? 0) - 1) < 1e-9);
+  // Wait for the in-flight background scan to settle.
+  await (ledger as unknown as { scan: Promise<void> | null }).scan;
+  // Next monthSpend call (even with patienceMs = 0 and past another 60s) reuses the completed scan instead of staying stale.
+  advance(65_000);
+  assert.ok(Math.abs(((await ledger.monthSpend("claude", 0))?.usd ?? 0) - 2) < 1e-9);
+});
+
+test("expired missing-session search entries are pruned over time", async (t) => {
+  const { ledger, advance } = await setUp(t);
+  const searches = (ledger as unknown as { searches: Map<string, unknown> }).searches;
+  await ledger.agents([{ agentId: "a", sessionId: "ghost-1", model: null }]);
+  assert.equal(searches.size, 1);
+  advance(6 * MINUTE);
+  await ledger.agents([{ agentId: "b", sessionId: "ghost-2", model: null }]);
+  assert.equal(searches.size, 1);
+  assert.equal(searches.has("ghost-1"), false);
+  assert.equal(searches.has("ghost-2"), true);
 });

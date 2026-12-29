@@ -3,7 +3,11 @@ import { View } from "react-native";
 import type { Balance, ProviderLimits } from "../contracts.shared";
 import { useLimits } from "./data";
 import { balanceDetail, formatDuration, formatPercent, formatReset, limitLeft } from "./format";
+import { useNow } from "./ticker";
 import { Card, Label, Meter, TextButton, type Palette } from "./ui";
+
+/** Ages and reset times are in minutes mostly. */
+const STEP_MS = 10_000;
 
 export const leftColor = (palette: Palette, left: number): string =>
   left <= 0.1 ? palette.bad : left <= 0.25 ? palette.warn : palette.good;
@@ -12,13 +16,14 @@ function Provider({
   palette,
   name,
   limits,
-  now,
+  offset,
 }: {
   palette: Palette;
   name: string;
   limits: ProviderLimits;
-  now: number;
+  offset: number;
 }) {
+  const now = useNow(offset, STEP_MS);
   const age = limits.observedAt === null ? null : Math.max(0, now - limits.observedAt);
   // An amount that belongs to a limit is written below its bar.
   const isAlone = ({ label }: Balance) => !limits.windows.some((limit) => limit.label === label);
@@ -82,11 +87,11 @@ function Provider({
 
 export function LimitsCard({
   palette,
-  now,
+  offset,
   only,
 }: {
   palette: Palette;
-  now: number;
+  offset: number;
   only?: "claude" | "codex";
 }) {
   const { data, error, refresh } = useLimits(only);
@@ -110,10 +115,10 @@ export function LimitsCard({
       }
     >
       {data && only !== "codex" ? (
-        <Provider palette={palette} name="Claude" limits={data.claude} now={now} />
+        <Provider palette={palette} name="Claude" limits={data.claude} offset={offset} />
       ) : null}
       {data && only !== "claude" ? (
-        <Provider palette={palette} name="Codex" limits={data.codex} now={now} />
+        <Provider palette={palette} name="Codex" limits={data.codex} offset={offset} />
       ) : null}
       {problem ? <Label color={palette.bad}>{problem}</Label> : null}
       {!data && !problem ? <Label color={palette.muted}>Reading…</Label> : null}

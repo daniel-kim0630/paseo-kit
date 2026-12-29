@@ -1,39 +1,58 @@
 import type { PluginClientContext, PluginComposerPillProps } from "@getpaseo/plugin";
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { clockColor, contextColor } from "./clock";
-import { useNow } from "./data";
 import { cacheChipText, chipLimits, limitsChipText, sessionChipText } from "./format";
 import { leftColor } from "./limits";
 import { pillStore, syncPills, type PillState } from "./pill-sync";
+import { ticker } from "./ticker";
 import { Dot, Label, paletteOf, type Palette } from "./ui";
 
-function usePillState({ theme, agentId }: PluginComposerPillProps) {
-  const read = () => pillStore.get(agentId);
-  const state = useSyncExternalStore(pillStore.subscribe, read, read);
-  return { palette: paletteOf(theme), state };
+function subscribe(listener: () => void): () => void {
+  const stops = [pillStore.subscribe(listener), ticker.subscribe(listener)];
+  return () => stops.forEach((stop) => stop());
 }
 
-function CachePill(props: PluginComposerPillProps) {
-  const { palette, state } = usePillState(props);
-  const now = useNow(state?.offset);
-  if (!state) return null;
-  const { clock, context } = state.status;
+/** A text or color of a chip; it is only drawn again when that changes, not every second. */
+function useChip(
+  agentId: string,
+  select: (state: PillState, now: number) => string | null,
+): string | null {
+  const read = () => {
+    const state = pillStore.get(agentId);
+    return state ? select(state, ticker.now() + state.offset) : null;
+  };
+  return useSyncExternalStore(subscribe, read, read);
+}
+
+/** Tells that the agent is on screen. */
+const useWatch = (agentId: string) => useEffect(() => pillStore.watch(agentId), [agentId]);
+
+function CachePill({ theme, agentId }: PluginComposerPillProps) {
+  const palette = paletteOf(theme);
+  useWatch(agentId);
+  const text = useChip(agentId, ({ status }, now) => cacheChipText(status, now));
+  const color = useChip(agentId, ({ status }) => contextColor(palette, status.context));
+  const dot = useChip(agentId, ({ status: { clock } }, now) =>
+    clock ? clockColor(palette, clock, now) : null,
+  );
+  if (text === null) return null;
   return (
     <>
-      {clock ? <Dot color={clockColor(palette, clock, now)} size={7} /> : null}
-      <Label color={contextColor(palette, context)} size={12} lines={1}>
-        {cacheChipText(state.status, now)}
+      {dot ? <Dot color={dot} size={7} /> : null}
+      <Label color={color ?? palette.muted} size={12} lines={1}>
+        {text}
       </Label>
     </>
   );
 }
 
-function SessionPill(props: PluginComposerPillProps) {
-  const { palette, state } = usePillState(props);
-  if (!state) return null;
+function SessionPill({ theme, agentId }: PluginComposerPillProps) {
+  useWatch(agentId);
+  const text = useChip(agentId, ({ status }) => sessionChipText(status));
+  if (text === null) return null;
   return (
-    <Label color={palette.muted} size={12} lines={1}>
-      {sessionChipText(state.status)}
+    <Label color={paletteOf(theme).muted} size={12} lines={1}>
+      {text}
     </Label>
   );
 }
@@ -49,13 +68,17 @@ function limitsColor(palette: Palette, limits: NonNullable<PillState["limits"]>,
   return color === palette.good ? palette.muted : color;
 }
 
-function LimitsPill(props: PluginComposerPillProps) {
-  const { palette, state } = usePillState(props);
-  const now = useNow(state?.offset);
-  if (!state?.limits) return null;
+function LimitsPill({ theme, agentId }: PluginComposerPillProps) {
+  const palette = paletteOf(theme);
+  useWatch(agentId);
+  const text = useChip(agentId, ({ limits }, now) => limitsChipText(limits, now));
+  const color = useChip(agentId, ({ limits }, now) =>
+    limits ? limitsColor(palette, limits, now) : null,
+  );
+  if (text === null) return null;
   return (
-    <Label color={limitsColor(palette, state.limits, now)} size={12} lines={1}>
-      {limitsChipText(state.limits, now)}
+    <Label color={color ?? palette.muted} size={12} lines={1}>
+      {text}
     </Label>
   );
 }

@@ -1,110 +1,108 @@
 import { usePaseo, useRpc } from "@getpaseo/plugin";
-import type { PaseoAgent, PaseoApi } from "@getpaseo/client";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
 import {
-  agentStatusRpc,
-  limitsRpc,
-  usageReportRpc,
-  type AgentStatus,
-  type AgentStatusInput,
-} from "../contracts.shared";
+  focusManager,
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useEffect, useMemo, useRef } from "react";
+import { agentStatusRpc, limitsRpc, usageReportRpc } from "../contracts.shared";
+import { listAgents, openSessions, SETTLE_MS, StatusTracker } from "./status-tracker";
 
-const STATUS_INTERVAL_MS = 10_000;
+/** Rows on the usage screen. */
+export const MAX_AGENTS = 12;
 
-/** The current time, every second. `offset` turns it into the daemon's. */
-export function useNow(offset = 0): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return now + offset;
-}
+/** Budget, limits and report. */
+export const SLOW_MS = 60_000;
+/** While the daemon is still working something out. */
+export const REFRESHING_MS = 5_000;
+const SCANNING_MS = 2_000;
+/** Opening a view or coming back to the window does not ask again for what is this new. */
+const FRESH_MS = SLOW_MS - 5_000;
 
 /**
- * What the daemon needs to find an agent's log. The app looks agents up because Paseo 0.5 and 0.6
- * hide agents of custom providers from a plugin's daemon side.
+ * Statuses of all open agents, or of one. React Query stops the polling while the window is hidden
+ * and looks again when it is back.
  */
-export function statusInput(agent: PaseoAgent): AgentStatusInput["agents"][number] {
-  const session = agent.persistence;
-  return {
-    agentId: agent.id,
-    sessionId: session?.nativeHandle || session?.sessionId || agent.runtimeInfo?.sessionId || null,
-    model: agent.model ?? agent.runtimeInfo?.model ?? null,
-  };
-}
-
-/** Open agents, the last active ones first. */
-export async function listAgents(paseo: PaseoApi, limit = 100): Promise<PaseoAgent[]> {
-  const { entries } = await paseo.agents.list({
-    page: { limit },
-    sort: [{ key: "updated_at", direction: "desc" }],
-  });
-  return entries.map(({ agent }) => agent).filter((agent) => !agent.archivedAt);
-}
-
-export interface Statuses {
-  agents: PaseoAgent[];
-  byAgent: Map<string, AgentStatus>;
-  /** Daemon clock minus this device's. */
-  offset: number;
-}
-
-type ReadStatus = (input: AgentStatusInput) => Promise<{ now: number; agents: AgentStatus[] }>;
-
-export async function readStatuses(agents: PaseoAgent[], read: ReadStatus): Promise<Statuses> {
-  if (agents.length === 0) return { agents, byAgent: new Map(), offset: 0 };
-  const sentAt = Date.now();
-  const answer = await read({ agents: agents.map(statusInput) });
-  const receivedAt = Date.now();
-  const offset = answer.now - receivedAt;
-  return {
-    agents,
-    byAgent: new Map(answer.agents.map((status) => [status.agentId, status])),
-    // Within the round trip the clocks cannot be told apart, so they count as equal.
-    offset: Math.abs(offset) <= receivedAt - sentAt + 1000 ? 0 : offset,
-  };
-}
-
-/** Statuses of all open agents, or of one. */
 export function useStatuses(agentId?: string) {
   const paseo = usePaseo();
-  const read = useRpc(agentStatusRpc);
-  return useQuery({
+  const rpc = useRpc(agentStatusRpc);
+  const read = useRef(rpc);
+  read.current = rpc;
+  const { tracker, visible } = useMemo(() => {
+    const tracker = new StatusTracker({
+      only: agentId,
+      load: async () => {
+        if (!agentId) return listAgents(paseo);
+        // Not from the list: an older agent may not be on its first page.
+        const found = await paseo.agents.ref(agentId).refresh();
+        return found ? [found.agent] : [];
+      },
+      read: (input) => read.current(input),
+    });
+    const visible = () =>
+      new Set(
+        agentId
+          ? [agentId]
+          : openSessions(tracker.last, Date.now() + tracker.last.offset)
+              .slice(0, MAX_AGENTS)
+              .map(({ agent }) => agent.id),
+      );
+    return { tracker, visible };
+  }, [paseo, agentId]);
+  const query = useQuery({
     queryKey: ["statuses", agentId ?? "all"],
-    queryFn: async () => {
-      if (!agentId) return readStatuses(await listAgents(paseo), read);
-      // Not from the list: an older agent may not be on its first page.
-      const found = await paseo.agents.ref(agentId).refresh();
-      return readStatuses(found ? [found.agent] : [], read);
-    },
-    refetchInterval: STATUS_INTERVAL_MS,
+    queryFn: () => tracker.sync(visible()),
+    refetchInterval: () => tracker.wakeIn(visible()),
+    // The tracker returns the same object when nothing changed.
+    structuralSharing: false,
     placeholderData: keepPreviousData,
   });
+  const { data, error, refetch } = query;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const unsubscribe = paseo.agents.subscribe((update) => {
+      if (!tracker.apply(update) || timer || !focusManager.isFocused()) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (!focusManager.isFocused()) return;
+        void refetch({ cancelRefetch: false });
+      }, SETTLE_MS);
+    });
+    return () => {
+      unsubscribe();
+      if (timer) clearTimeout(timer);
+    };
+  }, [paseo, tracker, refetch]);
+  return { data, error };
 }
 
 export function useReport() {
   const read = useRpc(usageReportRpc);
-  return useQuery({
+  const { data, error } = useQuery({
     queryKey: ["report"],
     queryFn: () => read({}),
-    refetchInterval: ({ state }) => (state.data?.scanning ? 1000 : 60_000),
+    refetchInterval: ({ state }) => (state.data?.scanning ? SCANNING_MS : SLOW_MS),
+    staleTime: FRESH_MS,
   });
+  return { data, error };
 }
 
 export function useLimits(only?: "claude" | "codex") {
   const read = useRpc(limitsRpc);
   const queries = useQueryClient();
   const key = ["limits", only ?? "all"] as const;
-  const query = useQuery({
+  // Only what is used: passing the whole query on would draw again for every request.
+  const { data, error } = useQuery({
     queryKey: key,
     queryFn: () => read(only ? { only } : {}),
     refetchInterval: ({ state }) =>
-      state.data?.claude.refreshing || state.data?.codex.refreshing ? 2000 : 60_000,
+      state.data?.claude.refreshing || state.data?.codex.refreshing ? REFRESHING_MS : SLOW_MS,
+    staleTime: FRESH_MS,
   });
   return {
-    ...query,
+    data,
+    error,
     refresh: async () =>
       queries.setQueryData(key, await read(only ? { refresh: true, only } : { refresh: true })),
   };

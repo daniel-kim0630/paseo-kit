@@ -35,13 +35,35 @@ const DAYS = 30;
 const MONTHS = 12;
 // The oldest month shown can start a year before today.
 const HISTORY_MS = 370 * 24 * 60 * 60_000;
-// Listing folders is the slow part on Windows; known files are checked every time.
-const LISTING_TTL_MS = 15_000;
+// The app asks once a minute; a little less keeps its requests from just missing the next round.
+const MINUTE_TTL_MS = 55_000;
+// Listing folders is slow on Windows, where Defender looks on. A session that is not found, being
+// new, is looked for sooner, but not forever: it may belong to another kind of agent.
+const LISTING_TTL_MS = MINUTE_TTL_MS;
+const SEARCH_EVERY_MS = 9_000;
+const SEARCH_FOR_MS = 2 * 60_000;
+const SEARCH_AGAIN_MS = 60_000;
+
+/** Logs written less than `hotMs` ago are checked every time, others every `coldMs`. */
+interface CheckRule {
+  hotMs: number;
+  coldMs: number;
+}
+/** All logs, for totals and Codex limits. */
+const SCAN: CheckRule = { hotMs: 24 * 60 * 60_000, coldMs: 10 * 60_000 };
+/** The logs of one session's subagents. */
+const SUBAGENTS: CheckRule = { hotMs: 2 * 60_000, coldMs: MINUTE_TTL_MS };
+
+const isDue = ({ seen, changedAt }: LogFile<unknown>, now: number, rule: CheckRule): boolean =>
+  !seen || now - changedAt < rule.hotMs || now - seen.at >= rule.coldMs;
+
 // The host gives up on a request after 30 seconds.
 const PATIENCE_MS = 8_000;
 // Limits should not wait for a long first scan; the app asks again.
 const SPEND_PATIENCE_MS = 2_000;
-const SPEND_TTL_MS = 30_000;
+const SPEND_TTL_MS = MINUTE_TTL_MS;
+// Several views can ask at the same time.
+const CODEX_LIMITS_TTL_MS = 9_000;
 
 type Agent = ModelUsage["agent"];
 
@@ -147,6 +169,11 @@ function uniqueReplies(logs: Iterable<LogFile<ClaudeLogState>>): Iterable<Claude
   return replies.values();
 }
 
+interface Sums {
+  usage: Usage;
+  models: ModelUsage[];
+}
+
 export class Ledger {
   private claude = new Map<string, LogFile<ClaudeLogState>>();
   /** By file name, without the extension. */
@@ -156,10 +183,25 @@ export class Ledger {
   private listedAt = 0;
   private listing: Promise<void> | null = null;
   private scan: Promise<void> | null = null;
+  private refreshedAt = 0;
   private progress = { done: 0, total: 0 };
   private unreadable = new Set<string>();
   private error: string | null = null;
-  private spend: { at: number; month: string; byAgent: Record<Agent, MonthSpend> } | null = null;
+  /** Goes up whenever a log, or the list of them, changed; totals are only added up again then. */
+  private revision = 0;
+  private spend: {
+    at: number;
+    month: string;
+    revision: number;
+    config: Config;
+    byAgent: Record<Agent, MonthSpend>;
+  } | null = null;
+  private totals: { day: string; revision: number; config: Config; report: UsageReport } | null =
+    null;
+  private sessionSums = new Map<string, { key: string; config: Config; sums: Sums }>();
+  private codexReading: { at: number; reading: CodexLimitsReading | null } | null = null;
+  /** Sessions without a log: since when they are looked for, and when they were last asked for. */
+  private searches = new Map<string, { since: number; askedAt: number }>();
 
   private readonly roots: () => LogRoots;
   private readonly now: () => number;
@@ -181,6 +223,7 @@ export class Ledger {
 
   private async readFolders(): Promise<void> {
     const roots = this.roots();
+    const before = new Set<unknown>([...this.claude.values(), ...this.codex.values()]);
     const claude = new Map<string, LogFile<ClaudeLogState>>();
     const sessions = new Map<string, ClaudeSession>();
     for (const root of roots.claude) {
@@ -213,40 +256,60 @@ export class Ledger {
     this.sessions = sessions;
     this.codex = codex;
     this.threads = threads;
+    const after = [...claude.values(), ...codex.values()];
+    if (after.length !== before.size || after.some((log) => !before.has(log))) this.revision += 1;
+    for (const id of this.sessionSums.keys()) {
+      if (!sessions.has(id) && !threads.has(id)) this.sessionSums.delete(id);
+    }
     this.listedAt = this.now();
   }
 
   private async update(log: LogFile<unknown>): Promise<void> {
     try {
-      await log.update();
-      this.unreadable.delete(log.file);
+      const isNew = await log.update(this.now());
+      if (this.unreadable.delete(log.file) || isNew) this.revision += 1;
     } catch (error) {
       // Deleted meanwhile, or locked by another process; the next update tries again.
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
       if (!this.unreadable.has(log.file)) {
         console.warn(`[usage-clock] Could not read ${log.file}: ${(error as Error).message}`);
       }
+      // Part of it may have been read.
+      this.revision += 1;
       this.unreadable.add(log.file);
     }
   }
 
+  private look(log: LogFile<unknown>, now: number): Promise<boolean> {
+    return log.look(now).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  /** Reads what is new in the logs that need a check. */
   private refresh(): Promise<void> {
     this.scan ??= (async () => {
       try {
         await this.list();
-        const logs: { log: LogFile<unknown>; mtimeMs: number }[] = [];
-        const oldest = this.now() - HISTORY_MS;
+        const now = this.now();
+        const logs: LogFile<unknown>[] = [];
         for (const log of [...this.claude.values(), ...this.codex.values()]) {
-          const stat = await fs.stat(log.file).catch(() => null);
-          if (stat && stat.mtimeMs >= oldest) logs.push({ log, mtimeMs: stat.mtimeMs });
+          const due = isDue(log, now, SCAN);
+          // Deleted meanwhile, or locked; the next list or check tells.
+          if (due && !(await this.look(log, now))) continue;
+          if (!log.isBehind || log.changedAt < now - HISTORY_MS) continue;
+          // An old log that cannot be read is not tried every time.
+          if (due || !this.unreadable.has(log.file)) logs.push(log);
         }
-        logs.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        logs.sort((a, b) => b.changedAt - a.changedAt);
         this.progress = { done: 0, total: logs.length };
-        for (const { log } of logs) {
+        for (const log of logs) {
           await this.update(log);
           this.progress.done += 1;
         }
         this.error = null;
+        this.refreshedAt = this.now();
       } catch (error) {
         this.error = (error as Error).message;
         console.error(`[usage-clock] ${this.error}`);
@@ -289,15 +352,38 @@ export class Ledger {
 
   /** What an agent cost since the first of the month; null until all logs were read once. */
   async monthSpend(agent: Agent, patienceMs = SPEND_PATIENCE_MS): Promise<MonthSpend | null> {
-    const month = monthKey(new Date(this.now()));
+    const today = new Date(this.now());
+    const month = monthKey(today);
     const known = this.spend?.month === month ? this.spend : null;
-    if (known && this.now() - known.at < SPEND_TTL_MS) return known.byAgent[agent];
-    if (!(await this.refreshWithin(patienceMs))) return known?.byAgent[agent] ?? null;
-    if (this.error) throw new Error(this.error);
+    let at = known?.at ?? 0;
+    const now = this.now();
+    if (!known || now - at >= SPEND_TTL_MS) {
+      if (!this.scan && this.refreshedAt > at && now - this.refreshedAt < SPEND_TTL_MS) {
+        // A background scan already finished recently; reuse it instead of starting another.
+        at = this.refreshedAt;
+      } else if (await this.refreshWithin(patienceMs)) {
+        if (this.error) throw new Error(this.error);
+        at = this.now();
+      } else if (this.refreshedAt > at) {
+        // The new scan is still running, but an earlier background scan completed since `known`.
+        at = this.refreshedAt;
+      } else {
+        return known?.byAgent[agent] ?? null;
+      }
+    }
     const config = readConfig();
+    const { spend, revision } = this;
+    const isSame = spend?.month === month && spend.config === config;
+    // Within the minute only changed options count, not every new reply.
+    if (spend && isSame && (spend.revision === revision || spend.at === at)) {
+      spend.at = at;
+      return spend.byAgent[agent];
+    }
+    const start = new Date(today.getFullYear(), today.getMonth(), 1).getTime();
+    const end = new Date(today.getFullYear(), today.getMonth() + 1, 1).getTime();
     const sums = { claude: new UsageSums(config), codex: new UsageSums(config) };
     const add = (from: Agent, request: Request & { at: number }) => {
-      if (monthKey(new Date(request.at)) === month) sums[from].add(from, request);
+      if (request.at >= start && request.at < end) sums[from].add(from, request);
     };
     for (const request of uniqueReplies(this.claude.values())) add("claude", request);
     for (const log of this.codex.values()) {
@@ -317,13 +403,20 @@ export class Ledger {
       claude: total(sums.claude, skippedFor(this.claude.values())),
       codex: total(sums.codex, skippedFor(this.codex.values())),
     };
-    this.spend = { at: this.now(), month, byAgent };
+    this.spend = { at, month, revision, config, byAgent };
     return byAgent[agent];
   }
 
   async report(patienceMs = PATIENCE_MS): Promise<UsageReport> {
     const finished = await this.refreshWithin(patienceMs);
     const config = readConfig();
+    const { totals, revision } = this;
+    const day = dayKey(new Date(this.now()));
+    const isSame =
+      totals?.day === day && totals.revision === revision && totals.config === config;
+    if (finished && totals && isSame) {
+      return { ...totals.report, generatedAt: this.now(), error: this.error };
+    }
     const days = new Map<string, UsageSums>();
     const months = new Map<string, UsageSums>();
     const today = new Date(this.now());
@@ -350,7 +443,7 @@ export class Ledger {
     const unpriced = monthly.flatMap(({ models }) =>
       models.filter(({ priced }) => !priced).map(({ model }) => model),
     );
-    return {
+    const report: UsageReport = {
       scanning: finished ? null : { ...this.progress },
       generatedAt: this.now(),
       daily: periods(days),
@@ -359,50 +452,121 @@ export class Ledger {
       skippedFiles: this.unreadable.size,
       error: this.error,
     };
+    if (finished) this.totals = { day, revision, config, report };
+    return report;
+  }
+
+  /** What `requests` add up to, worked out again only when one of the logs behind them changed. */
+  private sumsOf(
+    agent: Agent,
+    id: string,
+    logs: LogFile<unknown>[],
+    config: Config,
+    requests: () => Iterable<Request>,
+  ): Sums {
+    const key = logs.map(({ file, version }) => `${version}:${file}`).join("|");
+    const known = this.sessionSums.get(id);
+    if (known?.key === key && known.config === config) return known.sums;
+    const added = new UsageSums(config);
+    for (const request of requests()) added.add(agent, request);
+    const sums = { usage: added.usage, models: added.models };
+    this.sessionSums.set(id, { key, config, sums });
+    return sums;
+  }
+
+  /** Subagents start all the time, so their folder is looked at between two full listings. */
+  private async findSubagents(session: ClaudeSession): Promise<void> {
+    if (!session.main) return;
+    const folder = path.join(session.main.file.replace(/\.jsonl$/, ""), "subagents");
+    const files = await listLogs(folder, (name) => name.endsWith(".jsonl")).catch(() => []);
+    for (const file of files) {
+      if (this.claude.has(file)) continue;
+      const log = new LogFile(file, createClaudeLog);
+      this.claude.set(file, log);
+      session.others.push(log);
+      this.revision += 1;
+    }
   }
 
   private async claudeStatus(
+    id: string,
     session: ClaudeSession,
     model: string | null,
     config: Config,
   ): Promise<Omit<AgentStatus, "agentId">> {
+    if (session.main) await this.update(session.main);
+    await this.findSubagents(session);
+    const now = this.now();
+    for (const log of session.others) {
+      if (log.isBehind || isDue(log, now, SUBAGENTS)) await this.update(log);
+    }
     const logs = [...(session.main ? [session.main] : []), ...session.others];
-    for (const log of logs) await this.update(log);
-    const sums = new UsageSums(config);
-    for (const request of uniqueReplies(logs)) sums.add("claude", request);
     return {
       source: "claude",
-      usage: sums.usage,
-      models: sums.models,
+      ...this.sumsOf("claude", id, logs, config, () => uniqueReplies(logs)),
       clock: session.main ? cacheClock(session.main.state, model, this.now(), config) : null,
       context: session.main ? claudeContext(session.main.state, model, config) : null,
     };
   }
 
   private async codexStatus(
+    id: string,
     logs: LogFile<CodexLogState>[],
     model: string | null,
     config: Config,
   ): Promise<Omit<AgentStatus, "agentId">> {
-    const sums = new UsageSums(config);
+    const now = this.now();
+    const parents = new Set<LogFile<CodexLogState>>();
     for (const log of logs) {
       await this.update(log);
-      for (const parent of this.parentsOf(log)) await this.update(parent);
-      for (const request of this.codexRequests(log)) sums.add("codex", request);
+      for (const parent of this.parentsOf(log)) parents.add(parent);
     }
+    // Only their beginning matters here, which was copied into this thread.
+    for (const parent of parents) {
+      if (parent.isBehind || isDue(parent, now, SUBAGENTS)) await this.update(parent);
+    }
+    const sums = this.sumsOf("codex", id, [...logs, ...parents], config, () =>
+      logs.flatMap((log) => this.codexRequests(log)),
+    );
     const states = logs.map(({ state }) => state);
     const context = codexContext(states, model, config);
-    return { source: "codex", usage: sums.usage, models: sums.models, clock: null, context };
+    return { source: "codex", ...sums, clock: null, context };
+  }
+
+  private pruneSearches(now: number): void {
+    for (const [id, entry] of this.searches) {
+      if (now - entry.askedAt > SEARCH_AGAIN_MS) this.searches.delete(id);
+    }
+  }
+
+  /** Whether a session without a log is new enough to list the folders for it. */
+  private isWorthSearching(sessionId: string): boolean {
+    const now = this.now();
+    if (this.searches.size > 0) this.pruneSearches(now);
+    if (this.sessions.has(sessionId) || this.threads.has(sessionId.toLowerCase())) {
+      this.searches.delete(sessionId);
+      return false;
+    }
+    let search = this.searches.get(sessionId);
+    // The app asks often about a running session only, so after a pause it has just been started.
+    if (!search) search = { since: now, askedAt: now };
+    this.searches.set(sessionId, { ...search, askedAt: now });
+    return now - search.since < SEARCH_FOR_MS && now - this.listedAt >= SEARCH_EVERY_MS;
   }
 
   /** Reads only the logs of the sessions asked about, so clocks never wait for a full scan. */
   async agents(agents: AgentStatusInput["agents"]): Promise<AgentStatus[]> {
     await this.list();
+    const missing = agents.filter(
+      ({ sessionId }) => sessionId !== null && this.isWorthSearching(sessionId),
+    );
+    if (missing.length > 0) await this.list(true);
     const config = readConfig();
     const statuses: AgentStatus[] = [];
     for (const { agentId, sessionId, model } of agents) {
+      const threadId = sessionId?.toLowerCase() ?? "";
       const claude = sessionId ? this.sessions.get(sessionId) : undefined;
-      const codex = sessionId ? this.threads.get(sessionId.toLowerCase()) : undefined;
+      const codex = this.threads.get(threadId);
       let status: Omit<AgentStatus, "agentId"> = {
         source: null,
         usage: null,
@@ -410,8 +574,8 @@ export class Ledger {
         clock: null,
         context: null,
       };
-      if (claude) status = await this.claudeStatus(claude, model, config);
-      else if (codex) status = await this.codexStatus(codex, model, config);
+      if (sessionId && claude) status = await this.claudeStatus(sessionId, claude, model, config);
+      else if (codex) status = await this.codexStatus(threadId, codex, model, config);
       statuses.push({ agentId, ...status });
     }
     return statuses;
@@ -419,21 +583,24 @@ export class Ledger {
 
   /** The newest plan limits in the Codex logs written last. */
   async codexLimits(): Promise<CodexLimitsReading | null> {
+    const known = this.codexReading;
+    if (known && this.now() - known.at < CODEX_LIMITS_TTL_MS) return known.reading;
     await this.list();
-    const recent: { log: LogFile<CodexLogState>; mtimeMs: number }[] = [];
+    const now = this.now();
+    const recent: LogFile<CodexLogState>[] = [];
     for (const log of this.codex.values()) {
-      const stat = await fs.stat(log.file).catch(() => null);
-      if (stat) recent.push({ log, mtimeMs: stat.mtimeMs });
+      if (!isDue(log, now, SCAN) || (await this.look(log, now))) recent.push(log);
     }
-    recent.sort((a, b) => b.mtimeMs - a.mtimeMs);
+    recent.sort((a, b) => b.changedAt - a.changedAt);
     let best: CodexLimitsReading | null = null;
     // A few files at least: mtimes can be stale while Codex holds a log open.
-    for (const [index, { log, mtimeMs }] of recent.slice(0, 20).entries()) {
-      if (index >= 3 && best && mtimeMs + 60_000 < best.observedAt) break;
-      await this.update(log);
+    for (const [index, log] of recent.slice(0, 20).entries()) {
+      if (index >= 3 && best && log.changedAt + 60_000 < best.observedAt) break;
+      if (log.isBehind) await this.update(log);
       const reading: CodexLimitsReading | null = log.state.limits;
       if (reading && (!best || reading.observedAt > best.observedAt)) best = reading;
     }
+    this.codexReading = { at: now, reading: best };
     return best;
   }
 }

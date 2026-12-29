@@ -28,6 +28,12 @@ function openLog(file: string, start: number): Readable {
  */
 export class LogFile<State> {
   state: State;
+  /** Goes up whenever `state` may have changed. */
+  version = 0;
+  /** The last look at the file, whether or not it was read then. */
+  seen: { size: number; at: number } | null = null;
+  /** When the log was last written, as far as known. */
+  changedAt = 0;
   private offset = 0;
   private size = -1;
   private updating: Promise<boolean> | null = null;
@@ -43,18 +49,42 @@ export class LogFile<State> {
     this.parse = created.parse;
   }
 
+  /** Whether the last look found something that is not read yet. */
+  get isBehind(): boolean {
+    return this.seen !== null && this.seen.size !== this.size;
+  }
+
+  /** Checks the file's size without opening it. */
+  async look(now = Date.now()): Promise<number> {
+    const { size, mtimeMs } = await fs.stat(this.file);
+    // Windows can report a stale mtime while another process holds the log open.
+    const grew = this.seen !== null && this.seen.size !== size;
+    this.changedAt = Math.max(this.changedAt, mtimeMs, grew ? now : 0);
+    this.seen = { size, at: now };
+    return size;
+  }
+
   /** Whether anything new was read. Concurrent calls share one read. */
-  update(): Promise<boolean> {
-    this.updating ??= this.read().finally(() => {
+  update(now = Date.now()): Promise<boolean> {
+    this.updating ??= this.read(now).finally(() => {
       this.updating = null;
     });
     return this.updating;
   }
 
-  private async read(): Promise<boolean> {
-    // Size, not mtime: Windows can report a stale mtime while another process holds the log open.
-    const { size } = await fs.stat(this.file);
+  private async read(now: number): Promise<boolean> {
+    // Size, not mtime, for the reason above.
+    const size = await this.look(now);
     if (size === this.size) return false;
+    try {
+      await this.readFrom(size);
+    } finally {
+      this.version += 1;
+    }
+    return true;
+  }
+
+  private async readFrom(size: number): Promise<void> {
     if (size < this.size || this.file.endsWith(".zst")) {
       const created = this.create();
       this.state = created.state;
@@ -80,7 +110,6 @@ export class LogFile<State> {
       }
     }
     this.size = size;
-    return true;
   }
 }
 

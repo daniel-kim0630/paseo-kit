@@ -1,6 +1,6 @@
 import type { PluginSurfaceProps } from "@getpaseo/plugin";
 import type { PaseoAgent } from "@getpaseo/client";
-import { useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import {
   addUsage,
@@ -11,12 +11,12 @@ import {
   type UsageReport,
 } from "../contracts.shared";
 import { clockColor } from "./clock";
-import { useNow, useReport, useStatuses, type Statuses } from "./data";
-import { formatPeriod, liveState, pillText } from "./format";
+import { MAX_AGENTS, useReport, useStatuses } from "./data";
+import { formatPeriod, pillText } from "./format";
 import { LimitsCard } from "./limits";
+import { openSessions, type Statuses } from "./status-tracker";
+import { ticker, useLive } from "./ticker";
 import { Card, DayBars, Dot, Label, ModelTable, paletteOf, Tile, type Palette } from "./ui";
-
-const MAX_AGENTS = 12;
 
 const sum = (periods: Period[]): Usage =>
   periods.reduce((total, { usage }) => addUsage(total, usage), EMPTY_USAGE);
@@ -27,16 +27,20 @@ function AgentRow({
   palette,
   agent,
   status,
-  now,
+  offset,
   open,
 }: {
   palette: Palette;
   agent: PaseoAgent;
   status: AgentStatus;
-  now: number;
+  offset: number;
   open?: OpenAgent;
 }) {
   const { clock } = status;
+  const color = useLive(offset, (now) =>
+    clock ? clockColor(palette, clock, now) : palette.line,
+  );
+  const text = useLive(offset, (now) => pillText(status, now));
   return (
     <Pressable
       accessibilityRole={open ? "button" : undefined}
@@ -44,12 +48,12 @@ function AgentRow({
       onPress={() => open?.({ agentId: agent.id })}
       style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
     >
-      <Dot color={clock ? clockColor(palette, clock, now) : palette.line} />
+      <Dot color={color} />
       <Label color={palette.text} lines={1} style={{ flex: 1 }}>
         {agent.title ?? agent.cwd}
       </Label>
       <Label color={palette.muted} size={12}>
-        {pillText(status, now)}
+        {text}
       </Label>
     </Pressable>
   );
@@ -59,26 +63,22 @@ function AgentsCard({
   palette,
   statuses,
   error,
-  now,
   open,
 }: {
   palette: Palette;
   statuses: Statuses | undefined;
   error: Error | null;
-  now: number;
   open?: OpenAgent;
 }) {
-  const rows = (statuses?.agents ?? []).flatMap((agent) => {
-    const status = statuses?.byAgent.get(agent.id);
-    return status && pillText(status, now) ? [{ agent, status }] : [];
-  });
-  // Warm caches first, the one to expire next on top; the rest stays in order of activity.
-  const urgency = ({ clock }: AgentStatus) =>
-    clock && liveState(clock, now) === "warm" ? clock.expiresAt : Infinity;
-  rows.sort((a, b) => {
-    const [first, second] = [urgency(a.status), urgency(b.status)];
-    return first === second ? 0 : first - second;
-  });
+  const offset = statuses?.offset ?? 0;
+  const rowsAt = (now: number) => (statuses ? openSessions(statuses, now) : []);
+  // Draws again when a cache going cold changes the order; the rows count down by themselves.
+  useLive(offset, (now) =>
+    rowsAt(now)
+      .map(({ agent }) => agent.id)
+      .join(),
+  );
+  const rows = rowsAt(ticker.now() + offset);
   return (
     <Card palette={palette} title="Open sessions">
       {rows.slice(0, MAX_AGENTS).map(({ agent, status }) => (
@@ -87,7 +87,7 @@ function AgentsCard({
           palette={palette}
           agent={agent}
           status={status}
-          now={now}
+          offset={offset}
           open={open}
         />
       ))}
@@ -109,7 +109,13 @@ function AgentsCard({
   );
 }
 
-function Report({ palette, report }: { palette: Palette; report: UsageReport }) {
+const Report = memo(function Report({
+  palette,
+  report,
+}: {
+  palette: Palette;
+  report: UsageReport;
+}) {
   const [day, setDay] = useState<string | null>(null);
   const { daily, monthly, scanning, unpriced, skippedFiles, error } = report;
   const month = monthly[monthly.length - 1];
@@ -155,13 +161,12 @@ function Report({ palette, report }: { palette: Palette; report: UsageReport }) 
       </Label>
     </>
   );
-}
+});
 
 export function UsageScreen({ theme, navigation }: PluginSurfaceProps) {
-  const palette = paletteOf(theme);
+  const palette = useMemo(() => paletteOf(theme), [theme]);
   const statuses = useStatuses();
   const report = useReport();
-  const now = useNow(statuses.data?.offset);
   return (
     <ScrollView
       style={{ flex: 1, backgroundColor: theme.colors.surface0 }}
@@ -171,10 +176,9 @@ export function UsageScreen({ theme, navigation }: PluginSurfaceProps) {
         palette={palette}
         statuses={statuses.data}
         error={statuses.error}
-        now={now}
         open={navigation?.openAgent}
       />
-      <LimitsCard palette={palette} now={now} />
+      <LimitsCard palette={palette} offset={statuses.data?.offset ?? 0} />
       {report.data ? <Report palette={palette} report={report.data} /> : null}
       {report.error ? <Label color={palette.bad}>{report.error.message}</Label> : null}
       {!report.data && !report.error ? <Label color={palette.muted}>Reading logs…</Label> : null}
