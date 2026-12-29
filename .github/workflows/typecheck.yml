@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        plugin: [host-monitor, ccusage-stats, usage-clock-legacy, elevated-dark, finder-links-legacy, composer-keys-legacy, file-download, media-studio]
+        plugin: [host-monitor, ccusage-stats, usage-clock-legacy, elevated-dark, finder-links-legacy, composer-keys-legacy, desktop-extras-legacy, file-download, media-studio]
     defaults:
       run:
         working-directory: plugins/${{ matrix.plugin }}
@@ -25,29 +25,35 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - name: Unit tests
-        if: matrix.plugin == 'ccusage-stats' || matrix.plugin == 'usage-clock-legacy' || matrix.plugin == 'elevated-dark' || matrix.plugin == 'finder-links-legacy' || matrix.plugin == 'composer-keys-legacy' || matrix.plugin == 'file-download'
+        if: matrix.plugin == 'ccusage-stats' || matrix.plugin == 'usage-clock-legacy' || matrix.plugin == 'elevated-dark' || matrix.plugin == 'finder-links-legacy' || matrix.plugin == 'composer-keys-legacy' || matrix.plugin == 'desktop-extras-legacy' || matrix.plugin == 'file-download'
         run: npm test
       - name: Mobile audit (client/)
         run: |
-          hits=$(grep -rnE "document\.|window\.|localStorage|navigator\.|className=|onClick=" client/ --include='*.ts' --include='*.tsx' | grep -v '^client/web\.ts:' || true)
+          if [ "${{ matrix.plugin }}" = "desktop-extras-legacy" ]; then
+            allow='^client/(links|composer)/web\.ts:'
+          else
+            allow='^client/web\.ts:'
+          fi
+          hits=$(grep -rnE "document\.|window\.|localStorage|navigator\.|className=|onClick=" client/ --include='*.ts' --include='*.tsx' | grep -v -E "$allow" || true)
           if [ -n "$hits" ]; then echo "$hits"; exit 1; fi
 
   # Its paths and launch commands are for these two systems.
-  finder-links-legacy:
+  file-links:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest]
+        plugin: [finder-links-legacy, desktop-extras-legacy]
     defaults:
       run:
-        working-directory: plugins/finder-links-legacy
+        working-directory: plugins/${{ matrix.plugin }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: plugins/finder-links-legacy/package-lock.json
+          cache-dependency-path: plugins/${{ matrix.plugin }}/package-lock.json
       - run: npm ci
       - run: npm test

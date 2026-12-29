@@ -20,6 +20,7 @@ complete, self-contained Paseo plugin project.
 | [`elevated-dark`](plugins/elevated-dark) | Elevated dark themes | For the same 0.5 to 0.7 loader, installed from the ZIP: three high-contrast dark themes with raised cards, visible outlines and a vivid accent. |
 | [`finder-links-legacy`](plugins/finder-links-legacy) | File links | For the same 0.5 to 0.7 loader, installed from the ZIP: click a file link in a reply to see it in File Explorer or Finder, Alt+click to open it in its default app. |
 | [`composer-keys-legacy`](plugins/composer-keys-legacy) | Composer keys | For the same 0.5 to 0.7 loader, installed from the ZIP: Ctrl+Enter sends and Enter adds a line, and Up/Down in an empty composer bring back sent messages. |
+| [`desktop-extras-legacy`](plugins/desktop-extras-legacy) | Desktop extras | `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` as one plugin, which runs one Node process instead of three. Install it instead of them. |
 
 ### host-monitor
 
@@ -73,6 +74,13 @@ complete, self-contained Paseo plugin project.
 - Works with Korean input. No tokens, no requests, no daemon half.
 - No npm dependencies: [download the ZIP and press **Install directory**](plugins/composer-keys-legacy/README.md#install-windows-from-the-zip).
 
+### desktop-extras-legacy
+
+- For apps with the plugin loader of Paseo 0.5 to 0.7 (including hybrid 0.12-based builds that keep the legacy loader). Official Paseo 0.8 and later refuse it.
+- All features of `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy`. Paseo runs a Node process per plugin, so this saves two.
+- [Remove the three separate plugins](plugins/desktop-extras-legacy/README.md#switch-from-the-three-separate-plugins) in **Settings > Plugins** and install this one instead.
+- No npm dependencies: [download the ZIP and press **Install directory**](plugins/desktop-extras-legacy/README.md#install-windows-from-the-zip).
+
 ### file-download
 
 Since [Paseo 0.18.2](https://paseo.sh/changelog#release-0.18.2), chat file links and file tabs have a Download menu item. Skip this plugin if the menu is enough.
@@ -111,7 +119,7 @@ Since [Paseo 0.18.2](https://paseo.sh/changelog#release-0.18.2), chat file links
 - Needs ffmpeg on the daemon host and Paseo 0.15.3 or later. Playback and uploads need the desktop
   app or a browser.
 
-See each plugin's `OVERVIEW.md` (`README.md` for `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy`) for details and limits.
+See each plugin's `OVERVIEW.md` (`README.md` for `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy`, `composer-keys-legacy` and `desktop-extras-legacy`) for details and limits.
 
 ## Migrating older installations
 
@@ -122,10 +130,10 @@ See each plugin's `OVERVIEW.md` (`README.md` for `usage-clock-legacy`, `elevated
 
 ## Requirements
 
-- Paseo **0.11.1** or later (daemon and app); **0.15.3** or later for `media-studio` and **0.19.0** or later for `file-download`. `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` are for the **0.5 to 0.7** plugin loader only.
+- Paseo **0.11.1** or later (daemon and app); **0.15.3** or later for `media-studio` and **0.19.0** or later for `file-download`. `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy`, `composer-keys-legacy` and `desktop-extras-legacy` are for the **0.5 to 0.7** plugin loader only.
 - Plugins enabled on the daemon: **Settings → Plugins → Enable plugins**, or `"pluginsEnabled": true`
   in the daemon's `config.json` followed by `paseo reload`.
-- Node.js with npm on the daemon host (for installing dependencies; not needed for `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy`).
+- Node.js with npm on the daemon host (for installing dependencies; not needed for `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy`, `composer-keys-legacy` and `desktop-extras-legacy`).
 
 ## Dependencies
 
@@ -149,13 +157,13 @@ paseo-kit does not vendor any third-party code. Dependencies are declared per pl
 | [`ccusage`](https://github.com/ccusage/ccusage) | 20.1.4 | MIT | `ccusage-stats` |
 | `@ccusage/ccusage-<platform>-<arch>` | 20.1.4 | MIT | `ccusage-stats` (native binary, optional dependency of `ccusage`) |
 
-`host-monitor`, `file-download`, `media-studio`, `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` have no runtime npm dependencies.
+`host-monitor`, `file-download`, `media-studio`, `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy`, `composer-keys-legacy` and `desktop-extras-legacy` have no runtime npm dependencies.
 
 **Provided by Paseo at runtime** (`devDependencies`, installed locally only for typechecking)
 
 | Package | Version | License |
 | --- | --- | --- |
-| [`@getpaseo/plugin`](https://github.com/getpaseo/paseo) | 0.11.1 (`media-studio` 0.15.3, `file-download` 0.19.0, `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` 0.7.0) | Apache-2.0 (Paseo) |
+| [`@getpaseo/plugin`](https://github.com/getpaseo/paseo) | 0.11.1 (`media-studio` 0.15.3, `file-download` 0.19.0, `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy`, `composer-keys-legacy` and `desktop-extras-legacy` 0.7.0) | Apache-2.0 (Paseo) |
 | `react` | 19.1.0 | MIT |
 | `react-native` | 0.81.5 | MIT |
 | `@tanstack/react-query` | ^5.90.11 | MIT |
@@ -201,7 +209,7 @@ Update later with `paseo plugin update <id>`.
 
 ### From a ZIP, without git or the `paseo` command
 
-Only `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` work this way, on the 0.5 to 0.7 plugin loader: choose **Code > Download ZIP** on GitHub, extract it to a folder that can stay, and give the full path of its `plugins/usage-clock-legacy`, `plugins/elevated-dark`, `plugins/finder-links-legacy` or `plugins/composer-keys-legacy` folder to **Settings > Plugins > Install directory**. Step by step for Windows: [`usage-clock-legacy`](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip) · [`elevated-dark`](plugins/elevated-dark/README.md#install-windows-from-the-zip) · [`finder-links-legacy`](plugins/finder-links-legacy/README.md#install-windows-from-the-zip) · [`composer-keys-legacy`](plugins/composer-keys-legacy/README.md#install-windows-from-the-zip).
+Only `usage-clock-legacy`, `elevated-dark`, `finder-links-legacy`, `composer-keys-legacy` and `desktop-extras-legacy` work this way, on the 0.5 to 0.7 plugin loader: choose **Code > Download ZIP** on GitHub, extract it to a folder that can stay, and give the full path of its `plugins/usage-clock-legacy`, `plugins/elevated-dark`, `plugins/finder-links-legacy`, `plugins/composer-keys-legacy` or `plugins/desktop-extras-legacy` folder to **Settings > Plugins > Install directory**. Step by step for Windows: [`usage-clock-legacy`](plugins/usage-clock-legacy/README.md#install-windows-from-the-zip) · [`elevated-dark`](plugins/elevated-dark/README.md#install-windows-from-the-zip) · [`finder-links-legacy`](plugins/finder-links-legacy/README.md#install-windows-from-the-zip) · [`composer-keys-legacy`](plugins/composer-keys-legacy/README.md#install-windows-from-the-zip) · [`desktop-extras-legacy`](plugins/desktop-extras-legacy/README.md#install-windows-from-the-zip).
 
 ### From a local clone
 
@@ -240,7 +248,7 @@ rg -n "document\.|window\.|localStorage|navigator\.|<[a-z]+[ >]|className=|onCli
 ```
 
 TypeScript generics such as `useState<number | null>` also match. Anything else outside
-`client/web.ts` is a bug.
+`client/web.ts` (`client/*/web.ts` in `desktop-extras-legacy`) is a bug.
 
 ### Repository layout
 
@@ -259,7 +267,7 @@ paseo-kit/
       client/  server/  shared/
 ```
 
-`usage-clock-legacy`, `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` follow the older layout their loader needs: one `index.ts` entry and a manifest with only an `id`.
+`usage-clock-legacy`, `elevated-dark`, `finder-links-legacy`, `composer-keys-legacy` and `desktop-extras-legacy` follow the older layout their loader needs: one `index.ts` entry and a manifest with only an `id`.
 
 This repository intentionally does **not** use npm workspaces. Each plugin installs its own
 dependencies in `plugins/<id>/node_modules`. `ccusage-stats` looks for the native ccusage binary in
