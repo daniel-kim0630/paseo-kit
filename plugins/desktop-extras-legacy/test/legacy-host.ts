@@ -9,6 +9,8 @@ import { build } from "esbuild";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import * as React from "react";
+import * as jsxRuntime from "react/jsx-runtime";
 import * as zod from "zod";
 
 export const PLUGIN_DIR = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -106,9 +108,15 @@ export async function compile(
   return outputFiles[0]?.text ?? "";
 }
 
+const defineRpc = (contract: unknown) => contract;
+
 /** What the host gives the app bundle of this plugin. */
 export const APP_MODULES = {
-  "@getpaseo/plugin/server": { defineRpc: (contract: unknown) => contract },
+  react: React,
+  "react/jsx-runtime": jsxRuntime,
+  "react-native": { View: "View", Text: "Text", ScrollView: "ScrollView", Pressable: "Pressable" },
+  "@getpaseo/plugin": { defineRpc },
+  "@getpaseo/plugin/server": { defineRpc },
   zod,
 };
 

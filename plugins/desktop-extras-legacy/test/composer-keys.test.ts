@@ -154,6 +154,7 @@ async function app(t: TestContext, release: Release) {
   });
   const context = {
     addTheme() {},
+    addWorkspacePanel() {},
     addCommandCenterItem: (item: Command) => state.commands.push(item),
   };
   const load = async (directory = PLUGIN_DIR) =>

@@ -30,7 +30,7 @@ jobs:
       - name: Mobile audit (client/)
         run: |
           if [ "${{ matrix.plugin }}" = "desktop-extras-legacy" ]; then
-            allow='^client/(links|composer)/web\.ts:'
+            allow='^client/(links|composer|edits)/web\.ts:'
           else
             allow='^client/web\.ts:'
           fi

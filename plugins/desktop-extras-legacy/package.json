@@ -2,7 +2,7 @@
   "name": "desktop-extras-legacy",
   "private": true,
   "version": "0.0.0",
-  "description": "Elevated dark themes, file links and composer keys in one plugin process, for Paseo 0.5 to 0.7",
+  "description": "Elevated dark themes, file links, composer keys and edited files in one plugin process, for Paseo 0.5 to 0.7",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -21,8 +21,11 @@
     "@getpaseo/protocol": "0.7.0",
     "@types/node": "^22.15.0",
     "@types/react": "~19.2.0",
+    "@types/react-test-renderer": "^19.1.0",
     "esbuild": "^0.25.12",
     "react": "19.1.0",
+    "react-native": "0.81.5",
+    "react-test-renderer": "19.1.0",
     "typescript": "^5.9.3",
     "zod": "^4.4.3"
   }

@@ -271,12 +271,17 @@ test("sessions of both agents come with their context window", async (t) => {
 /** The files looked at and the folders listed since the last call. */
 function watchDisk(t: TestContext) {
   const stat = t.mock.method(fs, "stat");
+  const lstat = t.mock.method(fs, "lstat");
   const readdir = t.mock.method(fs, "readdir");
   return () => {
     const names = (calls: { arguments: unknown[] }[]) =>
       calls.map((call) => path.basename(String(call.arguments[0]))).sort();
-    const seen = { files: names(stat.mock.calls), folders: names(readdir.mock.calls) };
+    const seen = {
+      files: names([...stat.mock.calls, ...lstat.mock.calls]),
+      folders: names(readdir.mock.calls),
+    };
     stat.mock.resetCalls();
+    lstat.mock.resetCalls();
     readdir.mock.resetCalls();
     return seen;
   };

@@ -18,7 +18,7 @@
 | [`elevated-dark`](plugins/elevated-dark) | Elevated dark themes | 用于同样的 0.5 至 0.7 插件加载器，从 ZIP 安装：三款高对比度深色主题，卡片层次分明、边框清晰、强调色鲜明。 |
 | [`finder-links-legacy`](plugins/finder-links-legacy) | File links | 用于同样的 0.5 至 0.7 插件加载器，从 ZIP 安装：点击回复中的文件链接，在文件资源管理器或 Finder 中显示；Alt+点击用默认应用打开。 |
 | [`composer-keys-legacy`](plugins/composer-keys-legacy) | Composer keys | 用于同样的 0.5 至 0.7 插件加载器，从 ZIP 安装：Ctrl+Enter 发送、Enter 换行；在空输入框中按上/下方向键找回已发送的消息。 |
-| [`desktop-extras-legacy`](plugins/desktop-extras-legacy) | Desktop extras | 将 `elevated-dark`、`finder-links-legacy` 和 `composer-keys-legacy` 合为一个插件，只占一个 Node 进程而不是三个。用它代替这三个插件。 |
+| [`desktop-extras-legacy`](plugins/desktop-extras-legacy) | Desktop extras | 将 `elevated-dark`、`finder-links-legacy` 和 `composer-keys-legacy` 合为一个插件，只占一个 Node 进程而不是三个，并附带一个面板，按轮次和会话显示 agent 编辑过的文件（`+N −M`）。用它代替这三个插件。 |
 
 ### host-monitor
 
@@ -69,6 +69,7 @@
 
 - 用于插件加载器为 Paseo 0.5 至 0.7 的 app；0.8 及以上无法安装。
 - 包含 `elevated-dark`、`finder-links-legacy` 和 `composer-keys-legacy` 的全部功能。Paseo 为每个插件启动一个 Node 进程，因此可少占两个进程。
+- **Edited files** 面板：显示 Claude Code、Codex 等 agent 在每一轮和整个会话中编辑了哪些文件，以及增删行数。面板关闭或隐藏时没有任何后台负载，也从不运行 `git`。
 - 请先在 **Settings > Plugins** 中移除这三个独立插件，再安装本插件。[切换步骤（英文）](plugins/desktop-extras-legacy/README.md#switch-from-the-three-separate-plugins)。
 - 无 npm 依赖，安装方式同上，路径为 `plugins/desktop-extras-legacy`。[详细步骤（英文）](plugins/desktop-extras-legacy/README.md#install-windows-from-the-zip)。
 

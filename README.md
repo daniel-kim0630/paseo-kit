@@ -20,7 +20,7 @@ complete, self-contained Paseo plugin project.
 | [`elevated-dark`](plugins/elevated-dark) | Elevated dark themes | For the same 0.5 to 0.7 loader, installed from the ZIP: three high-contrast dark themes with raised cards, visible outlines and a vivid accent. |
 | [`finder-links-legacy`](plugins/finder-links-legacy) | File links | For the same 0.5 to 0.7 loader, installed from the ZIP: click a file link in a reply to see it in File Explorer or Finder, Alt+click to open it in its default app. |
 | [`composer-keys-legacy`](plugins/composer-keys-legacy) | Composer keys | For the same 0.5 to 0.7 loader, installed from the ZIP: Ctrl+Enter sends and Enter adds a line, and Up/Down in an empty composer bring back sent messages. |
-| [`desktop-extras-legacy`](plugins/desktop-extras-legacy) | Desktop extras | `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` as one plugin, which runs one Node process instead of three. Install it instead of them. |
+| [`desktop-extras-legacy`](plugins/desktop-extras-legacy) | Desktop extras | `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy` as one plugin, which runs one Node process instead of three, plus a panel with the files an agent edited per turn and session (`+N −M`). Install it instead of them. |
 
 ### host-monitor
 
@@ -78,6 +78,7 @@ complete, self-contained Paseo plugin project.
 
 - For apps with the plugin loader of Paseo 0.5 to 0.7 (including hybrid 0.12-based builds that keep the legacy loader). Official Paseo 0.8 and later refuse it.
 - All features of `elevated-dark`, `finder-links-legacy` and `composer-keys-legacy`. Paseo runs a Node process per plugin, so this saves two.
+- **Edited files** panel: which files Claude Code, Codex or another agent edited, per turn and for the session, with added and removed lines. It does nothing while closed or hidden, and never runs `git`.
 - [Remove the three separate plugins](plugins/desktop-extras-legacy/README.md#switch-from-the-three-separate-plugins) in **Settings > Plugins** and install this one instead.
 - No npm dependencies: [download the ZIP and press **Install directory**](plugins/desktop-extras-legacy/README.md#install-windows-from-the-zip).
 

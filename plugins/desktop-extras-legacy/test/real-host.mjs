@@ -1,5 +1,6 @@
 // Installs this plugin in a real Paseo daemon the way the app's "Install directory" button does,
-// opens that release's web app in Chrome, clicks links in an agent's reply and types in its composer.
+// opens that release's web app in Chrome, clicks links in an agent's reply, types in its composer
+// and opens the panel with the edited files.
 // The daemon gets its own temporary home and port, and no relay; the agent is a script, so no model
 // is called; and the installed copy writes down what it would run instead of opening windows.
 // macOS only.
@@ -180,16 +181,19 @@ try {
     assert.ok(bundle, "the daemon serves an app bundle");
     const chain = new Proxy(() => chain, { get: () => chain });
     const themes = [];
-    (0, eval)(bundle)(() => ({ defineRpc: (contract) => contract, z: chain })).default({
+    const panels = [];
+    (0, eval)(bundle)(() => ({ defineRpc: (contract) => contract, memo: (view) => view, z: chain })).default({
       addTheme: ({ id }) => themes.push(id),
       addCommandCenterItem() {},
+      addWorkspacePanel: ({ id }) => panels.push(id),
     });
     assert.deepEqual(themes, ["emerald", "azure", "contrast"]);
+    assert.deepEqual(panels, ["edits"]);
   }
 
   const { workspace, error } = await client.openProject(work);
   assert.ok(workspace, error ?? "a workspace");
-  await client.createAgent({
+  const agent = await client.createAgent({
     provider: "extras",
     cwd: work,
     workspaceId: workspace.id,
@@ -214,9 +218,9 @@ try {
       const chain = new Proxy(() => chain, {
         get: (_, name) => (name === "parse" ? (value) => value : chain),
       });
-      const host = { defineRpc: (contract) => contract, z: chain };
+      const host = { defineRpc: (contract) => contract, memo: (view) => view, z: chain };
       new Function("require", "module", "exports", code)(() => host, module, module.exports);
-      module.exports.default({ addTheme() {}, addCommandCenterItem() {} });
+      module.exports.default({ addTheme() {}, addCommandCenterItem() {}, addWorkspacePanel() {} });
     }, bundle);
   }
   await page.getByText("My work", { exact: true }).last().click();
@@ -269,7 +273,11 @@ try {
     await link("deep.ts").evaluate((element) => {
       let fiber = element[Object.keys(element).find((key) => key.startsWith("__reactFiber$"))];
       while (!fiber.memoizedProps?.client?.invokePluginRpc) fiber = fiber.return;
-      fiber.memoizedProps.client.invokePluginRpc = async () => ({ status: "unsupported" });
+      const { client } = fiber.memoizedProps;
+      client.invokePluginRpc = async () => {
+        delete client.invokePluginRpc;
+        return { status: "unsupported" };
+      };
     });
     assert.deepEqual(await click("deep.ts"), []);
     await tab("deep.ts").waitFor({ timeout: 5000 });
@@ -445,15 +453,88 @@ try {
   await clear();
 
   if (legacy) {
+    // The edited files, next to the chat. This agent has no log, so they come from the chat.
+    await keyboard.type("edit");
+    await press("Control+Enter");
+    assert.deepEqual(await sent(), ["edit"]);
+    await press("ControlOrMeta+k");
+    await keyboard.type("edited files");
+    await page.getByText("Show edited files (+/− lines)").first().click();
+    await page.getByText("Whole session · 1 file").waitFor({ timeout: 10_000 });
+    await page.getByText("Counted from the chat").waitFor({ timeout: 1000 });
+    const row = page.getByRole("button", { name: /^src\/app\.ts, edited, 2 added, 1 removed$/ });
+    await row.waitFor({ timeout: 1000 });
+    if (process.env.SCREENSHOT) await page.screenshot({ path: process.env.SCREENSHOT });
+    await row.click();
+    await page.waitForTimeout(1200);
+    const shown = (await readFile(launches, "utf8")).trim().split("\n").at(-1);
+    assert.deepEqual(JSON.parse(shown), ["-R", path.join(work, "src", "app.ts")]);
+    // 0.5 opens it as a tab over the chat, later releases next to it.
+    const isTab = !(await input.isVisible());
+    const showPanel = () => page.getByText("Edited files", { exact: true }).last().click();
+    const hidePanel = () =>
+      isTab
+        ? page.locator('[data-testid^="workspace-tab-agent_"]').last().click()
+        : page.getByText("Files", { exact: true }).first().click();
+    await link("deep.ts").evaluate((element) => {
+      let fiber = element[Object.keys(element).find((key) => key.startsWith("__reactFiber$"))];
+      while (!fiber.memoizedProps?.client?.invokePluginRpc) fiber = fiber.return;
+      const { client } = fiber.memoizedProps;
+      const invoke = client.invokePluginRpc.bind(client);
+      globalThis.reads = 0;
+      client.invokePluginRpc = (id, method, ...rest) => {
+        if (method === "edits.read") globalThis.reads += 1;
+        return invoke(id, method, ...rest);
+      };
+    });
+    const reads = () => page.evaluate(() => globalThis.reads);
+    if (isTab) await hidePanel();
+    await input.click();
+    await keyboard.type("wait 3");
+    await press("Control+Enter");
+    assert.deepEqual(await sent(), ["wait 3"]);
+    // The panel moves on by itself, but only in view.
+    if (isTab) await showPanel();
+    await page.getByText("No files edited.").waitFor({ timeout: 8000 });
+    await page.waitForTimeout(6000);
+    assert.ok((await reads()) >= 2, "a running agent");
+    await hidePanel();
+    await page.waitForTimeout(500);
+    const before = await reads();
+    await page.waitForTimeout(7000);
+    assert.equal(await reads(), before, "a hidden panel asks nothing");
+    await showPanel();
+    await page.waitForTimeout(1000);
+    assert.ok((await reads()) > before, "back in view");
+    if (isTab) await hidePanel();
+    await input.click();
+
     await client.removePlugin(ID);
     await page.waitForTimeout(1500);
     assert.equal(await press("ArrowUp"), "", "removed");
     await keyboard.type("as before");
     await press("Enter");
     assert.deepEqual(await sent(), ["as before"]);
+  } else {
+    // The panel cannot be opened here, but what it reads from the chat can be checked.
+    await keyboard.type("edit");
+    await press("Control+Enter");
+    assert.deepEqual(await sent(), ["edit"]);
+    const { EditsReader } = await import("../server/edits/reader.ts");
+    const reader = new EditsReader(() => ({ claude: [], codex: [] }));
+    const about = { agentId: agent.id, provider: "extras", sessionId: "keys", cwd: work, turns: 5 };
+    const fetchChat = (options) => client.fetchAgentTimeline(agent.id, options);
+    const report = await reader.read(about, fetchChat);
+    assert.deepEqual(
+      report.session.files.map(({ label, added, removed }) => [label, added, removed]),
+      [["src/app.ts", 2, 1]],
+    );
+    assert.equal(report.turns[0].title, "edit");
+    const again = await reader.read({ ...about, known: report.version }, fetchChat);
+    assert.equal(again.status, "unchanged");
   }
 
-  console.log(`Paseo ${version}: links and the composer's keys do what they should in the real app.`);
+  console.log(`Paseo ${version}: links, the composer's keys and the edited files do what they should in the real app.`);
 } catch (error) {
   console.error(log.split("\n").slice(-40).map((line) => line.slice(0, 400)).join("\n"));
   const picture = path.join(os.tmpdir(), "desktop-extras-failure.png");

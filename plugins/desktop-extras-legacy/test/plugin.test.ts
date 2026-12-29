@@ -14,7 +14,7 @@ test("the manifest and package are what the old loader accepts from a ZIP", asyn
 });
 
 for (const release of ["0.5", "0.7"] as const) {
-  test(`${release}: registers everything the three plugins did, and removes it again`, async (t) => {
+  test(`${release}: registers everything the three plugins did and the panel, and removes it again`, async (t) => {
     const listening: string[] = [];
     Object.assign(globalThis, {
       document: {
@@ -28,6 +28,7 @@ for (const release of ["0.5", "0.7"] as const) {
     const cleanup = start(await compile("client", release), APP_MODULES, {
       addTheme: add,
       addCommandCenterItem: add,
+      addWorkspacePanel: add,
       ...(release === "0.7" ? { addClientSide: () => registered.push("client side") } : {}),
     });
     assert.deepEqual(registered, [
@@ -38,6 +39,8 @@ for (const release of ["0.5", "0.7"] as const) {
       ...(release === "0.7" ? ["client side"] : []),
       "send-with-ctrl-enter",
       "send-with-enter",
+      "edits",
+      "show-edits",
     ]);
     assert.ok(listening.includes("click") && listening.includes("keydown"));
     cleanup();
@@ -106,6 +109,8 @@ test("the copied code matches the separate plugins", async () => {
 const PLUGIN_ID = "${keys}";`,
     ],
   ]);
+
+  await same("usage-clock-legacy", "server/log-file.ts", "server/edits/log-file.ts");
 
   const themes = (source: string) => source.match(/ {2}plugin\.addTheme\(\{.*?\n {2}\}\);/gs);
   assert.equal(themes(await read("index.ts"))?.length, 3);

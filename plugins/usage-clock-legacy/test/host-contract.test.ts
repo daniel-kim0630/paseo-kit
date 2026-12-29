@@ -262,7 +262,14 @@ for (const release of ["0.5", "0.7"] as const) {
     assert.doesNotMatch(bundle, /require\("react/);
     const handlers = new Map<string, unknown>();
     const require = createRequire(import.meta.url);
-    const nodeModules = ["node:child_process", "node:fs", "node:os", "node:path", "node:zlib"];
+    const nodeModules = [
+      "node:child_process",
+      "node:crypto",
+      "node:fs",
+      "node:os",
+      "node:path",
+      "node:zlib",
+    ];
     const cleanup = start(
       bundle,
       {

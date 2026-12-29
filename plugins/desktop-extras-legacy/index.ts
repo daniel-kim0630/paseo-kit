@@ -1,10 +1,13 @@
 import type { PluginContext } from "@getpaseo/plugin";
 import { openLinkRpc } from "./contracts.shared";
+import { EditsPanel } from "./edits.client";
+import { readEdits } from "./edits.server";
+import { readEditsRpc } from "./edits.shared";
 import { connect, sendWithCtrlEnter, sendWithEnter, showWorkspace, startPage } from "./main.client";
 import { openLink } from "./main.server";
 
-// elevated-dark, finder-links-legacy and composer-keys-legacy as one plugin, because Paseo starts a
-// Node process for each plugin.
+// elevated-dark, finder-links-legacy, composer-keys-legacy and a panel with the edited files as one
+// plugin, because Paseo starts a Node process for each plugin.
 //
 // Paseo 0.5 to 0.7 compiles this one file twice and cuts it by statement: the daemon bundle loses
 // the *.client import and the `plugin.add…` statements, the app bundle the *.server import and the
@@ -99,6 +102,28 @@ export default function contribute(plugin: PluginContext) {
     keywords: ["send", "enter", "shortcut", "composer", "전송", "단축키"],
     context: "global",
     onSelect: sendWithEnter,
+  });
+
+  // --- Edited files ---
+  // Without an open panel, neither side does anything: no timer, no subscription, no file access.
+  plugin.handle(readEditsRpc, readEdits);
+  plugin.addWorkspacePanel({
+    id: "edits",
+    title: "Edited files",
+    icon: "FileDiff",
+    context: "agent",
+    locations: ["workspace", "explorer"],
+    Component: EditsPanel,
+  });
+  plugin.addCommandCenterItem({
+    id: "show-edits",
+    title: "Show edited files (+/− lines)",
+    icon: "FileDiff",
+    keywords: ["edits", "changes", "diff", "files", "lines", "turn", "session", "수정", "변경", "파일"],
+    context: "agent",
+    onSelect({ openPanel }) {
+      openPanel("edits", { location: "explorer" });
+    },
   });
 
   // No registration of 0.5 or 0.6 runs when the app loads, but this function does. The daemon has

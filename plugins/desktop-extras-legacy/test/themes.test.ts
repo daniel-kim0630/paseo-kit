@@ -7,6 +7,7 @@ const themes: PluginThemeContribution[] = [];
 // Without a `document`, as in the mobile apps.
 const cleanup = start(await compile("client", "0.7"), APP_MODULES, {
   addTheme: (theme: PluginThemeContribution) => themes.push(theme),
+  addWorkspacePanel() {},
   addCommandCenterItem() {},
 });
 

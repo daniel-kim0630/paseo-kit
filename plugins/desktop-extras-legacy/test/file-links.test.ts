@@ -101,6 +101,7 @@ async function app(
 
   const context: Record<string, unknown> = {
     addTheme() {},
+    addWorkspacePanel() {},
     addCommandCenterItem: (item: Command) => state.commands.push(item),
   };
   const rpc = async (contract: { output: zod.ZodType }, input: OpenLinkInput) => {
@@ -130,7 +131,9 @@ for (const release of ["0.5", "0.7"] as const) {
   test(`${release}: the daemon side starts with nothing but handle`, async () => {
     const bundle = await compile("server", release);
     const require = createRequire(import.meta.url);
-    const names = ["child_process", "fs/promises", "os", "path"].map((name) => `node:${name}`);
+    const names = ["child_process", "crypto", "fs", "fs/promises", "os", "path", "zlib"].map(
+      (name) => `node:${name}`,
+    );
     const handlers: string[] = [];
     const cleanup = start(
       bundle,
@@ -140,7 +143,8 @@ for (const release of ["0.5", "0.7"] as const) {
       },
       { handle: ({ name }: { name: string }) => handlers.push(name) },
     );
-    assert.deepEqual(handlers, ["links.open"]);
+    assert.doesNotMatch(bundle, /require\("react/);
+    assert.deepEqual(handlers, ["links.open", "edits.read"]);
     assert.doesNotThrow(cleanup);
   });
 
