@@ -1,0 +1,25 @@
+{
+  "name": "composer-keys-legacy",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Ctrl+Enter to send and Up/Down for sent messages in the composer of Paseo 0.5 to 0.7",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/daniel-kim0630/paseo-kit.git",
+    "directory": "plugins/composer-keys-legacy"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./test/register.mjs --test test/*.test.ts",
+    "verify:host": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/real-host.mjs"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.29.8",
+    "@getpaseo/plugin": "0.7.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "~19.2.0",
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.3"
+  }
+}
