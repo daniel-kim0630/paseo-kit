@@ -49,7 +49,7 @@ The folder is on the computer the Paseo daemon runs on. On macOS and Linux the s
 | Chip | Example | Shows | Opens |
 | --- | --- | --- | --- |
 | Cache & context | `52:10 · 42% · 84k/200k` | Time until Claude's cache goes cold, then how much of the context window is in use. Codex has no clock: `18% · 180k/1M`. | Session panel |
-| Session | `92% · $1.24` | Cache hit rate and estimated cost. | Session panel |
+| Session | `92% · $1.24` (Codex: `92% · 20 cr · $0.80`) | Cache hit rate and estimated cost (with Codex credits at `$0.04/cr`). | Session panel |
 | Plan | `5h 91% · 7d 78% · M 58% · Bal 42 cr / 18 $` | Share **left** of each limit (`M` is the month) and the credits and money left. | Usage & cache clock |
 
 The plan chip only has what is known: each period once, with the tightest number when a plan reports it twice, and no chip when there is nothing. The balance is rounded down.

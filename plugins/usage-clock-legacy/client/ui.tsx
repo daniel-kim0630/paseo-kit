@@ -8,7 +8,7 @@ import {
   type Period,
   type Usage,
 } from "../contracts.shared";
-import { formatCost, formatPercent, formatPeriod, formatTokens } from "./format";
+import { formatCost, formatCredits, formatPercent, formatPeriod, formatTokens } from "./format";
 
 export interface Palette {
   text: string;
@@ -154,12 +154,18 @@ export function Tile({
   palette,
   title,
   usage,
+  credits = false,
 }: {
   palette: Palette;
   title: string;
   usage: Usage;
+  credits?: boolean;
 }) {
   const hit = cacheHitRate(usage);
+  const headline =
+    credits && usage.cost > 0
+      ? `${formatCredits(usage.cost)} · ${formatCost(usage.cost)}`
+      : formatCost(usage.cost);
   return (
     <View
       style={{
@@ -177,7 +183,7 @@ export function Tile({
         {title}
       </Label>
       <Label color={palette.text} size={20} bold>
-        {formatCost(usage.cost)}
+        {headline}
       </Label>
       <Label color={palette.muted} size={12}>
         {formatTokens(totalTokens(usage))} tokens{hit === null ? "" : ` · ${formatPercent(hit)} hit`}

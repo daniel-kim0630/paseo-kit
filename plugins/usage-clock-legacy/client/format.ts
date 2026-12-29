@@ -2,6 +2,7 @@ import {
   cacheHitRate,
   limitTag,
   totalTokens,
+  USD_PER_CREDIT,
   type AgentStatus,
   type Balance,
   type CacheClock,
@@ -37,6 +38,14 @@ export function formatCost(cost: number): string {
   if (cost < 99.995) return `$${cost.toFixed(2)}`;
   if (cost < 999.5) return `$${Math.round(cost)}`;
   return `$${(cost / 1000).toFixed(1)}K`;
+}
+
+/** Estimated Codex credits for a USD cost ("0 cr", "<1 cr", "20 cr", "1,200 cr"). */
+export function formatCredits(costUsd: number): string {
+  if (!Number.isFinite(costUsd) || costUsd <= 0) return "0 cr";
+  const credits = costUsd / USD_PER_CREDIT;
+  if (credits < 0.5) return "<1 cr";
+  return `${Math.round(credits)}`.replace(/\B(?=(?:\d{3})+$)/g, ",") + " cr";
 }
 
 /** A context size: "850", "84k", "828k", "1M", "1.05M". */
@@ -176,14 +185,16 @@ export function cacheChipText({ clock, context }: AgentStatus, now: number): str
   return joined([clock && clockLabel(clock, now), contextText(context)]);
 }
 
-/** Second chip: "92% · $1.24", or the tokens when neither is known. */
-export function sessionChipText({ usage, models }: AgentStatus): string | null {
+/** Second chip: "92% · $1.24" for Claude, "92% · 20 cr · $0.80" for Codex, else tokens. */
+export function sessionChipText({ source, usage, models }: AgentStatus): string | null {
   if (!usage || totalTokens(usage) === 0) return null;
   const hit = cacheHitRate(usage);
+  const priced = models.some(({ priced }) => priced);
   return (
     joined([
       hit === null ? null : formatPercent(hit),
-      models.some(({ priced }) => priced) ? formatCost(usage.cost) : null,
+      priced && source === "codex" ? formatCredits(usage.cost) : null,
+      priced ? formatCost(usage.cost) : null,
     ]) ?? formatTokens(totalTokens(usage))
   );
 }

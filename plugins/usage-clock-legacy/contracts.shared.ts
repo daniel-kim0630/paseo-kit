@@ -163,6 +163,9 @@ export type Limits = z.infer<typeof limitsRpc.output>;
 
 export const EMPTY_USAGE: Usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0, cost: 0 };
 
+/** Codex's rate card: 200 credits for what the API sells at $8. */
+export const USD_PER_CREDIT = 0.04;
+
 export function addUsage(a: Usage, b: Usage): Usage {
   return {
     input: a.input + b.input,

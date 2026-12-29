@@ -1,10 +1,13 @@
-import { limitTag, type Balance, type LimitWindow, type ProviderLimits } from "../contracts.shared";
+import {
+  limitTag,
+  USD_PER_CREDIT,
+  type Balance,
+  type LimitWindow,
+  type ProviderLimits,
+} from "../contracts.shared";
 import type { Config } from "./config";
 
 type Agent = "claude" | "codex";
-
-/** Codex's rate card: 200 credits for what the API sells at $8. */
-const USD_PER_CREDIT = 0.04;
 
 export interface MonthSpend {
   /** US dollars at API list prices, since the first of the month. */

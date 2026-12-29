@@ -40,7 +40,12 @@ export function SessionPanel({ theme, agentId }: PluginAgentPanelProps) {
       {status?.usage && totalTokens(status.usage) > 0 ? (
         <>
           <View style={{ flexDirection: "row" }}>
-            <Tile palette={palette} title="This session" usage={status.usage} />
+            <Tile
+              palette={palette}
+              title="This session"
+              usage={status.usage}
+              credits={status.source === "codex" && status.models.some(({ priced }) => priced)}
+            />
           </View>
           <Card palette={palette} title="Models">
             <ModelTable palette={palette} models={status.models} />

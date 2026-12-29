@@ -11,6 +11,7 @@ import {
   formatContext,
   formatCost,
   formatCountdown,
+  formatCredits,
   formatDuration,
   formatPercent,
   formatPeriod,
@@ -183,8 +184,25 @@ test("the first chip has the clock and the context window", () => {
   assert.equal(cacheChipText(status({ clock: null, context: null }), T0), null);
 });
 
-test("the second chip has the session's hit rate and cost, else its tokens", () => {
+test("the second chip has the session's hit rate and cost, with credits for Codex, else its tokens", () => {
   assert.equal(sessionChipText(status()), "94% · $0.80");
+  assert.equal(sessionChipText(status({ source: "codex" })), "94% · 20 cr · $0.80");
+  assert.equal(
+    sessionChipText(
+      status({
+        source: "codex",
+        models: [{ agent: "codex", model: "unknown", usage: status().usage!, priced: false }],
+      }),
+    ),
+    "94%",
+  );
+  assert.deepEqual([0, 0.01, 0.02, 0.8, 48].map(formatCredits), [
+    "0 cr",
+    "<1 cr",
+    "1 cr",
+    "20 cr",
+    "1,200 cr",
+  ]);
   const usage = { input: 0, output: 2_000, cacheWrite: 0, cacheRead: 0, cost: 0 };
   assert.equal(sessionChipText(status({ usage, models: [] })), "2.00K");
   assert.equal(sessionChipText(status({ usage: null })), null);
